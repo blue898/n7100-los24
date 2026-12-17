@@ -70,7 +70,8 @@ computer.
 1. Download `lineage-24.0-<date>-UNOFFICIAL-n7100-blue898.zip` from
    [Releases](https://github.com/blue898/n7100-los24/releases) and compare its SHA-256.
 2. Boot TWRP (Volume Up + Home + Power).
-3. In TWRP: Advanced → ADB Sideload, swipe; on the computer: `adb sideload <zip>`. adb stops at
+3. In TWRP: Advanced → ADB Sideload. Leave "Wipe Dalvik Cache" and "Wipe Cache" unticked (there is
+   no need for them, and they are untested) and swipe. On the computer: `adb sideload <zip>`. adb stops at
    about 47 % with "failed to read command" or the like; that is normal, what counts is TWRP's
    own log. Installing from a microSD card should work too, but is untested.
 4. Reboot. The first boot takes a few minutes.
@@ -79,6 +80,9 @@ computer.
 photos and files in the internal storage) and /metadata, and Android formats and encrypts them on
 first boot. That's why such an installation is refused from a zip in the internal storage. An
 update of LineageOS 24 for the n7100, the original's as well, keeps the data.
+
+To start afresh from LineageOS 24, too, wipe the system before step 3: Wipe → Advanced Wipe, tick
+System only, swipe. The installer then finds no LineageOS 24 and clears the data as above.
 
 The installer checks the model, the panel, the partitions and the zip before it writes anything,
 and reads back what it has written. If it doesn't recognise the panel it stops; its message says
