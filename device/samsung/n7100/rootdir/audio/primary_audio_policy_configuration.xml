@@ -2,9 +2,12 @@
 <!-- Galaxy Note II primary module: frameworks/av's generic primary_audio_policy_configuration.xml,
      but with capture at the playback rate. The WM1811's AIF1 runs playback and capture at the same
      rate (symmetric I2S): with the generic 8/16 kHz input, opening the capture PCM while anything
-     plays at 44.1 kHz fails (camera video, calls to AudioRecord during playback). -->
+     plays at 44.1 kHz fails (camera video, calls to AudioRecord during playback).
+     The earpiece is listed so that calls default to it and the call screen's speaker button has
+     something to switch between; the codec routing for calls is done by n7100-voice.sh. -->
 <module name="primary" halVersion="2.0">
     <attachedDevices>
+        <item>Earpiece</item>
         <item>Speaker</item>
         <item>Built-In Mic</item>
     </attachedDevices>
@@ -21,6 +24,9 @@
         </mixPort>
    </mixPorts>
    <devicePorts>
+        <devicePort tagName="Earpiece" type="AUDIO_DEVICE_OUT_EARPIECE" role="sink">
+        </devicePort>
+
         <devicePort tagName="Speaker" type="AUDIO_DEVICE_OUT_SPEAKER" role="sink">
         </devicePort>
 
@@ -28,6 +34,8 @@
         </devicePort>
     </devicePorts>
     <routes>
+        <route type="mix" sink="Earpiece"
+               sources="primary output"/>
         <route type="mix" sink="Speaker"
                sources="primary output"/>
         <route type="mix" sink="primary input"

@@ -1,0 +1,8 @@
+# Call audio: the codec's half of a voice call (see /vendor/bin/n7100-voice.sh). Runs in the
+# userdebug "su" domain: it needs the sound card, the audio service (dumpsys) and the radio HAL's
+# state file, and the device's sepolicy has no domain for that yet.
+service vendor.n7100-voice /vendor/bin/n7100-voice.sh
+    class late_start
+    user root
+    group root audio radio system
+    seclabel u:r:su:s0
