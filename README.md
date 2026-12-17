@@ -74,7 +74,11 @@ computer.
    no need for them, and they are untested) and swipe. On the computer: `adb sideload <zip>`. adb stops at
    about 47 % with "failed to read command" or the like; that is normal, what counts is TWRP's
    own log. Installing from a microSD card should work too, but is untested.
-4. Reboot. The first boot takes a few minutes.
+4. Reboot. The first boot of a new installation takes about 8 minutes.
+
+With LineageOS 24 on the phone TWRP shows "Failed to mount '/data'", "Failed to mount '/cache'" and
+"Unable to mount storage" in red, also while it wipes the system. That's normal: it can't read
+partitions formatted by Android 17. What matters is an `ERROR` line of the installer.
 
 **Coming from stock or LineageOS 21 the zip erases the phone**: it clears /data (apps, settings,
 photos and files in the internal storage) and /metadata, and Android formats and encrypts them on
@@ -82,7 +86,8 @@ first boot. That's why such an installation is refused from a zip in the interna
 update of LineageOS 24 for the n7100, the original's as well, keeps the data.
 
 To start afresh from LineageOS 24, too, wipe the system before step 3: Wipe → Advanced Wipe, tick
-System only, swipe. The installer then finds no LineageOS 24 and clears the data as above.
+System only, swipe. The installer then finds no LineageOS 24 and clears the data as above. This is
+tested on a phone; coming from stock or LineageOS 21 takes the same path, but is untested.
 
 The installer checks the model, the panel, the partitions and the zip before it writes anything,
 and reads back what it has written. If it doesn't recognise the panel it stops; its message says
