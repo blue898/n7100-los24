@@ -4,4 +4,9 @@
          LIGHTS_RGB_NOTIFICATION_LED | LIGHTS_RGB_BATTERY_LED | LIGHTS_PULSATING_LED |
          LIGHTS_BATTERY_LED -->
     <integer name="config_deviceLightCapabilities">75</integer>
+
+    <!-- Keys that can wake the device: Home (1), as on Samsung's firmware, and the volume
+         rocker (64, LineageOS' default; its wake-up is off in the settings). Without Home in
+         here the home_wake_screen setting, on by default, has no effect. -->
+    <integer name="config_deviceHardwareWakeKeys">65</integer>
 </resources>
