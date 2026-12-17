@@ -25,9 +25,9 @@ There is still a glitch of about 0.4 s when the kernel takes over.
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
 ---
  drivers/gpu/drm/exynos/exynos_drm_drv.c   |  10 ++
- drivers/gpu/drm/exynos/exynos_drm_fbdev.c | 165 ++++++++++++++++++++++
+ drivers/gpu/drm/exynos/exynos_drm_fbdev.c | 170 ++++++++++++++++++++++
  drivers/gpu/drm/exynos/exynos_drm_fbdev.h |   2 +
- 3 files changed, 177 insertions(+)
+ 3 files changed, 182 insertions(+)
 
 diff --git a/drivers/gpu/drm/exynos/exynos_drm_drv.c b/drivers/gpu/drm/exynos/exynos_drm_drv.c
 index 9ee300868..8565ae8f6 100644
@@ -58,7 +58,7 @@ index 9ee300868..8565ae8f6 100644
  
  err_cleanup_poll:
 diff --git a/drivers/gpu/drm/exynos/exynos_drm_fbdev.c b/drivers/gpu/drm/exynos/exynos_drm_fbdev.c
-index 8641c9e84..92c03ccd9 100644
+index 8641c9e84..4b8500cc1 100644
 --- a/drivers/gpu/drm/exynos/exynos_drm_fbdev.c
 +++ b/drivers/gpu/drm/exynos/exynos_drm_fbdev.c
 @@ -9,6 +9,10 @@
@@ -72,7 +72,7 @@ index 8641c9e84..92c03ccd9 100644
  
  #include <drm/drm_crtc_helper.h>
  #include <drm/drm_drv.h>
-@@ -56,6 +60,163 @@ static const struct fb_ops exynos_drm_fb_ops = {
+@@ -56,6 +60,168 @@ static const struct fb_ops exynos_drm_fb_ops = {
  static const struct drm_fb_helper_funcs exynos_drm_fbdev_helper_funcs = {
  };
  
@@ -137,7 +137,7 @@ index 8641c9e84..92c03ccd9 100644
 +static int __init exynos_drm_fbdev_grab_bootloader_image(void)
 +{
 +	u32 width, height, stride, vidcon0, wincon = 0, buf = 0, size = 0;
-+	u32 osd_a = 0, osd_b = 0, x0, y0, w, h, src_stride, bpp, x, y;
++	u32 osd_a = 0, osd_b = 0, x0, y0, x1, y1, w, h, src_stride, bpp, x, y;
 +	struct device_node *fb_np, *fimd_np;
 +	const u8 *src, *src_end;
 +	struct resource res;
@@ -183,8 +183,13 @@ index 8641c9e84..92c03ccd9 100644
 +
 +	x0 = (osd_a & VIDOSDxA_TOPLEFT_X_MASK) >> VIDOSDxA_TOPLEFT_X_SHIFT;
 +	y0 = osd_a & VIDOSDxA_TOPLEFT_Y_MASK;
-+	w = ((osd_b & VIDOSDxB_BOTRIGHT_X_MASK) >> VIDOSDxB_BOTRIGHT_X_SHIFT) - x0 + 1;
-+	h = (osd_b & VIDOSDxB_BOTRIGHT_Y_MASK) - y0 + 1;
++	x1 = (osd_b & VIDOSDxB_BOTRIGHT_X_MASK) >> VIDOSDxB_BOTRIGHT_X_SHIFT;
++	y1 = osd_b & VIDOSDxB_BOTRIGHT_Y_MASK;
++	/* the registers are the bootloader's: take only a window that lies on the screen */
++	if (x1 < x0 || y1 < y0 || x1 >= width || y1 >= height)
++		goto out;
++	w = x1 - x0 + 1;
++	h = y1 - y0 + 1;
 +	src_stride = (size & VIDW_BUF_SIZE_PAGEWIDTH_MASK) +
 +		     ((size & VIDW_BUF_SIZE_OFFSET_MASK) >> VIDW_BUF_SIZE_OFFSET_SHIFT);
 +	if ((wincon & WINCON0_BPPMODE_MASK) == WINCON0_BPPMODE_16BPP_565)
@@ -194,7 +199,7 @@ index 8641c9e84..92c03ccd9 100644
 +	else
 +		goto out;
 +
-+	if (!w || !h || x0 + w > width || y0 + h > height || src_stride < w * bpp)
++	if (src_stride < w * bpp)
 +		goto out;
 +	if (buf == res.start && bpp == 4 && w == width && h == height &&
 +	    src_stride == stride)
@@ -236,7 +241,7 @@ index 8641c9e84..92c03ccd9 100644
  int exynos_drm_fbdev_driver_fbdev_probe(struct drm_fb_helper *helper,
  					struct drm_fb_helper_surface_size *sizes)
  {
-@@ -116,6 +277,10 @@ int exynos_drm_fbdev_driver_fbdev_probe(struct drm_fb_helper *helper,
+@@ -116,6 +282,10 @@ int exynos_drm_fbdev_driver_fbdev_probe(struct drm_fb_helper *helper,
  
  	drm_fb_helper_fill_info(info, helper, sizes);
  
