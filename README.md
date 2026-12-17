@@ -5,16 +5,23 @@ Exynos 4412 Prime: no Samsung kernel, no Mali blobs. Samsung's binaries are only
 there is no open driver: the modem (boot daemon + RIL) and the GPS daemon, both behind HALs
 written for this port.
 
+This is a fork of [schlosserleo/n7100-los24](https://github.com/schlosserleo/n7100-los24), where the
+port comes from. It adds the S6EVR02 panel, calls with sound, SMS and mobile data with a SIM,
+standby with the modem in use, and web pages drawn by the GPU. The changes to the kernel and the
+HALs are offered to the original as
+[a pull request](https://github.com/schlosserleo/n7100-los24/pull/1). A flash zip for phones with
+either panel is in this fork's [Releases](https://github.com/blue898/n7100-los24/releases).
+
 ## Status
 
 | | |
 |---|---|
-| Display, brightness, auto-brightness | works with both Note II panels, each with its own device tree. The flash zip carries the EA8061's only and stops when TWRP reports the S6EVR02 (check with `dmesg \| grep 'panel driver'` in TWRP). For the S6EVR02 (kernel patches 0132-0134) `tools/build-kernel.sh` writes a second kernel image, `prebuilt/kernel/zImage-dtb-s6evr02`; a boot image with it has to be made and flashed by hand for now |
-| GPU | works: Mali-400 MP4 with Mesa lima (OpenGL ES 2), drm_hwcomposer, minigbm |
-| Touchscreen, S Pen, touch keys | work |
-| Audio | works (WM1811: speaker, headphones, microphone; capture runs at the playback rate of 44.1 kHz); for calls see Modem |
+| Display, brightness, auto-brightness | works with both Note II panels, EA8061 and S6EVR02 (kernel patches 0132-0134), each with its own device tree. The zip in Releases has a boot image for each, and the installer writes the one for the panel TWRP reports. This fork is tested on an S6EVR02 phone only; the EA8061's support is the original's, with this fork's kernel it is untested |
+| GPU | works: Mali-400 MP4 with Mesa lima (OpenGL ES 2), drm_hwcomposer, minigbm. The browser and apps with web views draw pages with it too: Chromium insists on an OpenGL ES 3 context and went back to drawing in software, a shim in front of Mesa's EGL (`device/samsung/n7100/eglshim`) gives it ES 2 |
+| Touchscreen, S Pen, touch keys | work; Home wakes the phone |
+| Audio | works (WM1811: speaker, headphones, microphone; capture runs at the playback rate of 44.1 kHz); for calls see Modem. Web pages play through OpenSL ES, as AAudio's buffer was too short for this audio HAL and left gaps |
 | Wi-Fi, Bluetooth | work (BCM4334); Wi-Fi stays connected in deep sleep and wakes the phone for traffic to it (the stock firmware has no WoWLAN: kernel patches 0121 and 0124 do it with packet filters) |
-| Modem | XMM6262 boots, baseband and IMEI are reported. With a SIM (tested on UMTS, one operator): calls, SMS and mobile data work. Call audio is only half in the tree: the kernel's voice PCM and the radio HAL's sound requests to the modem are (kernel patches 0136 and 0137), the service that runs that PCM and sets the WM1811 mixer during a call is not yet. In deep sleep the HSIC port loses its power and the modem attaches again on wake-up (kernel patches 0128 and 0140); calls, SMS and alarms wake the phone. A suspend that is aborted still makes the modem link disconnect and enumerate again (1 to 2 s), and a series of them can end in a modem reset (20 s to 2 min offline). Untested: MMS, tethering, a long standby; call hold is refused by the test network |
+| Modem | XMM6262 boots, baseband and IMEI are reported. With a SIM (tested on UMTS, one operator): calls, SMS and mobile data work. Calls have sound through the earpiece and the loudspeaker, with mute and volume: the modem and the codec exchange it directly (kernel patches 0136 and 0137, the radio HAL's requests to the modem), and a service sets the WM1811's mixer (`device/samsung/n7100/callaudio`). It runs in the userdebug `su` domain, as it has no SELinux domain of its own yet. Calls with a headset or over Bluetooth are untested. In deep sleep the HSIC port loses its power and the modem attaches again on wake-up (kernel patches 0128 and 0140); calls, SMS and alarms wake the phone. A suspend that is aborted still makes the modem link disconnect and enumerate again (1 to 2 s), and a series of them can end in a modem reset (20 s to 2 min offline). Untested: MMS, tethering, a long standby; call hold is refused by the test network |
 | GPS | the BCM4752 runs and reports NMEA; a fix outdoors is not verified yet |
 | Sensors | work: accelerometer, gyroscope, magnetometer, barometer, light, proximity |
 | Rear camera | preview, photos up to 2304x1296 and video (software H.264 encoder: about 11 fps at 960x720 through CameraX); continuous autofocus and tap-to-focus (kernel patches 0119 and 0120) |
@@ -29,14 +36,14 @@ written for this port.
 | NFC | not possible: the PN544 is an HCI chip, Android's NFC stack only speaks NCI |
 | Hardware video decoding | H.264 up to 1080p30 on the MFC v5, through v4l2_codec2 (Codec2) with a decoder for it; FIMC converts its tiled frames. Other codecs and all encoders are software |
 | Security | SELinux enforcing, file-based encryption (Adiantum: the Cortex-A9 has no AES instructions) |
-| Recovery | LineageOS recovery on the same kernel (adb sideload, reboot), two-stage to fit the 8 MiB partition; see [Installing](#lineageos-recovery) |
+| Recovery | TWRP. The original has a LineageOS recovery on the same kernel, for phones with the EA8061 panel only; see [Installing](#lineageos-recovery) |
 
 CPU at 1.6 GHz (Prime operating points), GPU at 533 MHz, schedutil, a power HAL that raises
 CPU/GPU/memory bus floors on touch and app launches, 1 GB of zram swap (lz4).
 
 The bootloader's logo stays on the screen until the boot animation (kernel patches 0145 and
 0146). exynos-drm can keep a reserve of cleared display buffers for reuse (kernel patch 0144,
-`/sys/module/exynosdrm/parameters/gem_pool`, off by default; nothing sets it yet).
+`/sys/module/exynosdrm/parameters/gem_pool`, off by default; `n7100-voice.sh` sets it to 8).
 
 The display controller (FIMD) composes the screen from hardware planes but can't scale them, so
 the wallpaper is kept at the screen's height: a 1440x1280 crop of LineageOS' default, no zoom
@@ -44,20 +51,47 @@ behind the shade and the app drawer, and the image wallpaper drawn to fill the d
 (`patches/frameworks_base-imagewallpaper-fill-display.patch`). A scaled wallpaper sent every frame
 with it on screen to GPU composition, on top of the apps' own rendering.
 
+### Known problems
+
+- The lock screen sometimes stops halfway when a swipe up is short. Switch the screen off and on
+  and swipe further (about 6 cm). Android starts to unlock at 15 % of the way and finishes at 30 %;
+  a finger lifted in between can leave it there.
+- The modem can be offline for 20 s to 2 min after a series of aborted suspends (see Modem).
+- The phone reacts slowly for the first seconds after a wake-up from deep sleep.
+- Interface animations reach about 40 frames per second, and YouTube's VP9 videos are decoded in
+  software.
+
 ## Installing
 
-Needs the stock bootloader (sboot) and, for the first installation, TWRP in the recovery
-partition (3.7.0 tested); the partition table stays Samsung's.
+Needs the stock bootloader (sboot) and TWRP in the recovery partition (3.7.0 tested); the
+partition table stays Samsung's. Make a backup first (TWRP → Backup, with EFS) and keep it on a
+computer.
 
-1. Boot TWRP (Volume Up + Home + Power).
-2. Install `lineage-24.0-<date>-UNOFFICIAL-n7100.zip`. Coming from stock or LineageOS 21, the
-   zip clears /data and /metadata (Android formats and encrypts them on first boot); an update
-   of this build keeps the data.
-3. Reboot. The first boot takes a few minutes.
+1. Download `lineage-24.0-<date>-UNOFFICIAL-n7100-blue898.zip` from
+   [Releases](https://github.com/blue898/n7100-los24/releases) and compare its SHA-256.
+2. Boot TWRP (Volume Up + Home + Power).
+3. In TWRP: Advanced → ADB Sideload, swipe; on the computer: `adb sideload <zip>`. adb stops at
+   about 47 % with "failed to read command" or the like; that is normal, what counts is TWRP's
+   own log. Installing from a microSD card should work too, but is untested.
+4. Reboot. The first boot takes a few minutes.
+
+**Coming from stock or LineageOS 21 the zip erases the phone**: it clears /data (apps, settings,
+photos and files in the internal storage) and /metadata, and Android formats and encrypts them on
+first boot. That's why such an installation is refused from a zip in the internal storage. An
+update of LineageOS 24 for the n7100, the original's as well, keeps the data.
+
+The installer checks the model, the panel, the partitions and the zip before it writes anything,
+and reads back what it has written. If it doesn't recognise the panel it stops; its message says
+how to name the panel. If the installation is interrupted, install again before rebooting.
 
 No GApps are included.
 
 ### LineageOS recovery
+
+**Keep TWRP with this fork.** The recovery image in the original's releases has a kernel for the
+EA8061 panel only, so an S6EVR02 stays black with it, and it refuses this fork's zips, which aren't
+signed with the original's key. This fork has no recovery image. What follows is about the
+original's:
 
 With the ROM installed, `lineage-24.0-<date>-recovery-n7100.img` can replace TWRP: flash it to
 the recovery partition from TWRP (Install → Install Image → Recovery) or with Heimdall
@@ -90,6 +124,17 @@ repo init -u https://github.com/LineageOS/android.git -b lineage-24.0 --git-lfs 
 tools/build-android.sh <lineage tree> out
 ```
 
+`tools/build-android.sh` doesn't include the call audio service, the EGL shim and the S6EVR02's boot
+image yet. The zip in Releases is made without building Android: `tools/repack-release.sh` takes the
+images of the original's release of 2026-11-04 and replaces the kernel with its modules and the
+files listed in `tools/repack/vendor-files.txt`. The system image stays as it is.
+
+```bash
+tools/repack/build-payload.sh <ndk r28c> <tinyalsa> payload   # the other binaries: see the script
+BUILD_TOOLS=<sdk build-tools> TESTKEY=<AOSP's testkey> \
+    tools/repack-release.sh lineage-24.0-20261104-UNOFFICIAL-n7100.zip payload out.zip
+```
+
 `N7100_DEVELOPMENT=true tools/build-android.sh ...` builds a debuggable userdebug that authorises
 the adb key in `device/samsung/n7100/adb_keys` (not in the repository) and stays awake;
 `tools/twrp-flash.sh` writes the images over adb from TWRP.
@@ -101,11 +146,13 @@ the adb key in `device/samsung/n7100/adb_keys` (not in the repository) and stays
   touch, S Pen, charger, modem (Samsung's modem_if ported), USB, and fixes.
 - `device/samsung/n7100/` — the LineageOS device tree, including the HALs written for this port:
   radio (AIDL host for Samsung's libsec-ril), GNSS (around Samsung's legacy GPS HAL and gpsd),
-  camera (from AOSP's external camera HAL), power, sensors, lights, vibrator. Each has its notes.
+  camera (from AOSP's external camera HAL), power, sensors, lights, vibrator, and the call audio
+  service and the EGL shim. Each has its notes.
 - `patches/` — changes to LineageOS repositories (`external/minigbm`, `external/v4l2_codec2`,
   `frameworks/av`, `packages/modules/Connectivity`, `vendor/aospext`); `patches/development/` only
   for development builds.
-- `tools/` — extracting blobs, building, the flash zip; `tools/development/` debugging aids.
+- `tools/` — extracting blobs, building, the flash zip, `tools/repack/` for the zip in Releases;
+  `tools/development/` debugging aids.
 - `n7100tool/` — keeps the hardware watchdog fed.
 
 ## Credits
@@ -117,4 +164,5 @@ drm_hwcomposer and minigbm; Mesa's lima driver.
 ## License
 
 The kernel patches are GPL-2.0 like the kernel. The device tree and tools are Apache-2.0 unless a
-file says otherwise. Samsung's binaries are not part of this repository.
+file says otherwise. Samsung's binaries are not part of this repository; the flash zip has them, as
+the original's release does, and they stay Samsung's.
