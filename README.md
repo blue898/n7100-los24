@@ -65,8 +65,8 @@ scales at 0.5 (`device/samsung/n7100/firstboot`); Developer options has them.
 - The phone reacts slowly for the first seconds after a wake-up from deep sleep.
 - Interface animations reach about 40 frames per second, and YouTube's VP9 videos are decoded in
   software.
-- There is no system updater in the settings (`device/samsung/n7100/permissions` switches it off):
-  LineageOS' server has no builds for the n7100. Updates are in this fork's Releases and need TWRP;
+- There is no system updater in the settings (`device/samsung/n7100/firstboot` disables it once,
+  Settings → Apps → Updater can enable it again): LineageOS' server has no builds for the n7100. Updates are in this fork's Releases and need TWRP;
   Watch → Custom → Releases on GitHub tells you about them.
 
 ## Installing
