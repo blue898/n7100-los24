@@ -1,0 +1,11 @@
+# Default settings of a new installation (see /vendor/bin/n7100-firstboot.sh). In the userdebug
+# "su" domain like n7100-voice: the settings command needs the system's binder services.
+service vendor.n7100-firstboot /vendor/bin/n7100-firstboot.sh
+    user root
+    group root
+    seclabel u:r:su:s0
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1
+    start vendor.n7100-firstboot

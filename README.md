@@ -51,6 +51,11 @@ behind the shade and the app drawer, and the image wallpaper drawn to fill the d
 (`patches/frameworks_base-imagewallpaper-fill-display.patch`). A scaled wallpaper sent every frame
 with it on screen to GPU composition, on top of the apps' own rendering.
 
+Lists that are scrolled past their end are scaled, not bent by Android's stretch shader
+(`config_avoidGfxAccel` in the framework overlay): the Mali-400's fragment processor computes with
+16-bit floats, and the shader left text jagged. A new installation starts with the three animation
+scales at 0.5 (`device/samsung/n7100/firstboot`); Developer options has them.
+
 ### Known problems
 
 - The lock screen sometimes stops halfway when a swipe up is short. Switch the screen off and on
@@ -60,6 +65,9 @@ with it on screen to GPU composition, on top of the apps' own rendering.
 - The phone reacts slowly for the first seconds after a wake-up from deep sleep.
 - Interface animations reach about 40 frames per second, and YouTube's VP9 videos are decoded in
   software.
+- The system updater in the settings asks LineageOS' server, which has no builds for the n7100, so
+  it never finds one: updates are in this fork's Releases and need TWRP. Its screen is very slow,
+  as the pattern in its background is too much for this GPU.
 
 ## Installing
 

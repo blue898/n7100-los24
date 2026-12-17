@@ -51,4 +51,11 @@
     <!-- No wallpaper zoom behind the shade and the app drawer: the display controller can't
          scale, so a zoomed wallpaper sends every frame of those animations to GPU composition -->
     <item name="config_wallpaperMaxScale" format="float" type="dimen">1</item>
+
+    <!-- Lists stretch when they are scrolled past their end. Android does that with a shader that
+         computes where each pixel comes from; the Mali-400's fragment processor has 16-bit floats
+         only, too coarse for 1280 lines, so text came out jagged. With this set Android scales the
+         list instead. It also turns off window blurs (not supported here anyway) and the insets
+         for every frame of the keyboard's animation. -->
+    <bool name="config_avoidGfxAccel">true</bool>
 </resources>

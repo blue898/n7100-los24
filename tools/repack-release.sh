@@ -107,21 +107,35 @@ if [ "${STOP:-}" != vendor ]; then
     check_image system "$T/system.img"
     debugfs -R "dump /system/framework/framework-res.apk $T/framework-res.apk" "$T/system.img" 2> /dev/null
     rm "$T/system.img"
-    O=$DT/overlay/LineageSdkN7100
     SDK=37
-    "$BUILD_TOOLS/aapt2" compile --dir "$O/res" -o "$T/res.zip"
-    "$BUILD_TOOLS/aapt2" link -o "$T/overlay.apk" --manifest "$O/AndroidManifest.xml" -I "$T/framework-res.apk" \
-        --min-sdk-version $SDK --target-sdk-version $SDK --version-code $SDK --version-name 17 "$T/res.zip"
-    "$BUILD_TOOLS/zipalign" -p 4 "$T/overlay.apk" "$T/LineageSdkN7100.apk"
-    "$BUILD_TOOLS/apksigner" sign --key "$TESTKEY/testkey.pk8" --cert "$TESTKEY/testkey.x509.pem" \
-        --v4-signing-enabled false "$T/LineageSdkN7100.apk" 2> /dev/null
     signer() { "$BUILD_TOOLS/apksigner" verify --print-certs "$1" 2> /dev/null | grep -m1 'SHA-256'; }
-    [ "$(signer "$T/LineageSdkN7100.apk")" = "$(signer "$T/old/overlay/LineageSdkN7100.apk")" ] ||
-        die "overlay: not signed with the key of the release"
-    for v in $(sed -nE 's/.*<integer name="([^"]*)">([0-9]+)<.*/\1=\2/p' "$O/res/values/config.xml"); do
-        "$BUILD_TOOLS/aapt2" dump resources "$T/LineageSdkN7100.apk" | grep -A1 "integer/${v%=*}\$" |
-            grep -q "() ${v#*=}\$" || die "overlay: $v missing"
-    done
+    # name, configuration and value of every resource, without the numbers aapt2 gives them
+    values() {
+        "$BUILD_TOOLS/aapt2" dump resources "$1" | sed -E '/^ *(type|Package|Binary)/d; s/^ *resource 0x[0-9a-f]+ /\n/' |
+            awk -v RS= '{ gsub(/\n */, " "); print }' | sort
+    }
+    # <overlay> <resource>...: what may differ from the release's overlay
+    build_overlay() {
+        local n=$1 O=$DT/overlay/$1; shift
+        rm -f "$T/res.zip"
+        "$BUILD_TOOLS/aapt2" compile --dir "$O/res" -o "$T/res.zip"
+        "$BUILD_TOOLS/aapt2" link -o "$T/overlay.apk" --manifest "$O/AndroidManifest.xml" -I "$T/framework-res.apk" \
+            --min-sdk-version $SDK --target-sdk-version $SDK --version-code $SDK --version-name 17 \
+            --preferred-density xhdpi "$T/res.zip"
+        "$BUILD_TOOLS/zipalign" -p 4 "$T/overlay.apk" "$T/$n.apk"
+        "$BUILD_TOOLS/apksigner" sign --key "$TESTKEY/testkey.pk8" --cert "$TESTKEY/testkey.x509.pem" \
+            --v4-signing-enabled false "$T/$n.apk" 2> /dev/null
+        [ "$(signer "$T/$n.apk")" = "$(signer "$T/old/overlay/$n.apk")" ] ||
+            die "$n: not signed with the key of the release"
+        values "$T/$n.apk" > "$T/$n.new"
+        values "$T/old/overlay/$n.apk" > "$T/$n.old"
+        [ -s "$T/$n.old" ] || die "$n: can't read the release's overlay"
+        { diff "$T/$n.old" "$T/$n.new" || true; } | sed -nE 's/^[<>] ([^ ]+).*/\1/p' | sort -u |
+            diff <(printf '%s\n' "$@" | sort) - >&2 || die "$n: other differences from the release than the intended ones"
+        grep '^>' <(diff "$T/$n.old" "$T/$n.new") || die "$n: nothing changed"
+    }
+    build_overlay LineageSdkN7100 integer/config_deviceHardwareWakeKeys
+    build_overlay FrameworksResN7100 bool/config_avoidGfxAccel
 fi
 
 step "vendor image"

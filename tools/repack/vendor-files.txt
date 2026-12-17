@@ -22,3 +22,9 @@ lib/egl/libEGL_mesa_real.so                     new     0644 0    same_process_h
 
 # Home wakes the phone
 overlay/LineageSdkN7100.apk                     replace 0644 0    vendor_overlay_file        overlay
+# lists that are scrolled past their end stay sharp
+overlay/FrameworksResN7100.apk                  replace 0644 0    vendor_overlay_file        overlay
+
+# a new installation starts with shorter animations
+bin/n7100-firstboot.sh                          new     0755 2000 n7100_audio_exec           device/samsung/n7100/firstboot/n7100-firstboot.sh
+etc/init/n7100-firstboot.rc                     new     0644 0    vendor_configs_file        device/samsung/n7100/firstboot/n7100-firstboot.rc
