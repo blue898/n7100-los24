@@ -1,0 +1,252 @@
+#!/bin/bash
+# Make a flash zip without building Android: take the images of an existing release zip and
+# replace what this tree changes in them, i.e. the kernel with its modules and a few files of
+# the vendor partition (tools/repack/vendor-files.txt). The system image is not touched.
+#
+# The result is not signed: TWRP installs it, LineageOS recovery refuses it. It has a boot image
+# for each of the Note II's display panels; the installer (tools/repack/update-binary) picks one.
+#
+# usage: tools/repack-release.sh <release zip> <payload dir> <out.zip>
+#   release zip  lineage-24.0-20261104-UNOFFICIAL-n7100.zip of schlosserleo/n7100-los24
+#   payload dir  the binaries that are built outside of this script, flat; they have to match
+#                tools/repack/payload.sha1
+# environment:
+#   BUILD_TOOLS  Android SDK build-tools (aapt2, zipalign, apksigner)
+#   TESTKEY      directory with AOSP's testkey.pk8 and testkey.x509.pem: the release's overlays
+#                are signed with it (it is public, build/make/target/product/security)
+#   PREBUILT     output of tools/build-kernel.sh (default: device/samsung/n7100/prebuilt)
+#   STOP=vendor  stop when the vendor image is done and checked: no boot images, no zip
+# needs: e2fsprogs >= 1.47, kmod, mkbootimg, dtc, llvm-readelf, unzip, zip, java; 8 GB in TMPDIR
+set -Eeuo pipefail
+trap 'echo "repack: stopped at line $LINENO" >&2' ERR
+export LC_ALL=C PATH=$PATH:/usr/sbin:/sbin
+R=$(realpath "$(dirname "$0")/..")
+[ $# = 3 ] || { sed -n '2,/^set /{/^set /d;s/^# \?//;p}' "$0"; exit 1; }
+SRC=$(realpath "$1")
+PAY=$(realpath "$2")
+OUT=$(realpath -m "$3")
+RP=$R/tools/repack
+DT=$R/device/samsung/n7100
+P=$(realpath "${PREBUILT:-$DT/prebuilt}")
+BASE_SHA256=5599c2cb59adab6cca0af78d44b281df244931fd55f44fd2bb19f276ba2d2fa3
+BOOT_MAX=$((8 * 1048576))
+
+die() { echo "repack: $*" >&2; exit 1; }
+step() { echo "== $*"; }
+T=$(mktemp -d "${TMPDIR:-/var/tmp}/repack.XXXXXX")
+trap 'rm -rf "$T"' EXIT
+
+# debugfs goes on after an error and returns 0: whatever it complains about ends the script
+dbg() { # [-w] <image> <command file>
+    debugfs "${@:1:$#-1}" -f "${!#}" 2> "$T/debugfs.err" || die "debugfs: $(cat "$T/debugfs.err")"
+    ! grep -v '^debugfs [0-9]' "$T/debugfs.err" >&2 || die "debugfs complained"
+}
+image_line() { awk -v n="$1" '$1 == n' "$T/zip/images.txt"; }
+check_image() { # <name> <file>
+    set -- "$2" $(image_line "$1")
+    [ "$(stat -c %s "$1")" = "$3" ] && [ "$(sha1sum < "$1" | cut -d' ' -f1)" = "$4" ] ||
+        die "$2 image doesn't match the release's images.txt"
+}
+
+step "inputs"
+[ "$(sha256sum < "$SRC" | cut -d' ' -f1)" = "$BASE_SHA256" ] || die "$SRC is not the release this script knows"
+mkdir "$T/zip" "$T/stage" "$T/label"
+unzip -q "$SRC" boot.img system.img.gz vendor.img.gz images.txt -d "$T/zip"
+check_image boot "$T/zip/boot.img"
+gunzip < "$T/zip/vendor.img.gz" > "$T/vendor.img"
+rm "$T/zip/vendor.img.gz"
+check_image vendor "$T/vendor.img"
+awk '$6 == "payload" { sub(/.*\//, "", $1); print $1 }' "$RP/vendor-files.txt" | sort |
+    diff - <(awk '{ print $2 }' "$RP/payload.sha1" | sort) || die "payload.sha1 and vendor-files.txt don't list the same files"
+(cd "$PAY" && sha1sum --quiet --strict -c "$RP/payload.sha1") || die "payload: wrong or missing files"
+# one build: zImage, modules and Module.symvers as build-kernel.sh left them
+(cd "$P" && sha256sum --quiet --strict -c BUILD.sha256) || die "$P is not what build-kernel.sh installed"
+[ "$(cd "$P" && find . -type f ! -name BUILD.sha256 | wc -l)" = "$(wc -l < "$P/BUILD.sha256")" ] ||
+    die "$P has files build-kernel.sh didn't install"
+
+step "kernel modules"
+mkdir "$T/old" "$T/new"
+debugfs -R "rdump / $T/old" "$T/vendor.img" > /dev/null 2>&1
+M=$T/old/lib/modules
+names() { (cd "$1" && ls *.ko); }
+diff <(names "$M") <(names "$P/modules") > /dev/null || die "not the release's set of modules"
+cmp -s "$P/modules.netfilter" "$T/old/etc/n7100-modules.netfilter" || die "another netfilter list than in the release"
+[ "$(for m in "$P"/modules/*.ko; do modinfo -F vermagic "$m"; done | sort -u | wc -l)" = 1 ] ||
+    die "modules of more than one kernel"
+# every symbol a module imports, with the CRC it was built against, has to be one this kernel
+# build exports (the same vermagic doesn't say that: a config option can change the CRCs)
+awk '{ print $1, $2 }' "$P/Module.symvers" > "$T/exports"
+for m in "$P"/modules/*.ko; do
+    modprobe --dump-modversions "$m" | awk -v m="${m##*/}" '{ print $1, $2, m }'
+done > "$T/imports"
+[ "$(wc -l < "$T/exports")" -gt 1000 ] && [ "$(wc -l < "$T/imports")" -gt 1000 ] || die "no symbol versions"
+awk 'NR == FNR { crc[$2] = $1; next } crc[$2] != $1 { print $3 ": " $2; bad = 1 } END { exit bad }' \
+    "$T/exports" "$T/imports" >&2 || die "modules don't fit the kernel"
+# the release's modules.dep, .alias and .softdep stay, so they have to be right for our modules
+meta() { # <dir with .ko> <name>
+    mkdir -p "$T/dep/$2/lib/modules/0.0.0"
+    cp "$1"/*.ko "$T/dep/$2/lib/modules/0.0.0/"
+    depmod -b "$T/dep/$2" 0.0.0 2> /dev/null
+    norm "$T/dep/$2/lib/modules/0.0.0" > "$T/dep/$2.txt"
+}
+norm() {
+    sed -E 's#[^ :]*/##g' "$1/modules.dep" |
+        awk -F: '{ n = split($2, d, " "); s = $1 ":"; asort(d); for (i = 1; i <= n; i++) s = s " " d[i]; print s }' | sort
+    grep -hv '^#' "$1/modules.alias" "$1/modules.softdep" | sort -u
+}
+meta "$P/modules" ours
+norm "$M" > "$T/dep/release.txt"
+[ "$(wc -l < "$T/dep/ours.txt")" -gt 1000 ] || die "depmod found nothing"
+cmp -s "$T/dep/ours.txt" "$T/dep/release.txt" || die "the release's modules.dep/alias/softdep don't fit our modules"
+rm -rf "$T/dep"
+
+step "overlay"
+if [ "${STOP:-}" != vendor ]; then
+    : "${BUILD_TOOLS:?}" "${TESTKEY:?}"
+    gunzip < "$T/zip/system.img.gz" > "$T/system.img"
+    check_image system "$T/system.img"
+    debugfs -R "dump /system/framework/framework-res.apk $T/framework-res.apk" "$T/system.img" 2> /dev/null
+    rm "$T/system.img"
+    O=$DT/overlay/LineageSdkN7100
+    SDK=37
+    "$BUILD_TOOLS/aapt2" compile --dir "$O/res" -o "$T/res.zip"
+    "$BUILD_TOOLS/aapt2" link -o "$T/overlay.apk" --manifest "$O/AndroidManifest.xml" -I "$T/framework-res.apk" \
+        --min-sdk-version $SDK --target-sdk-version $SDK --version-code $SDK --version-name 17 "$T/res.zip"
+    "$BUILD_TOOLS/zipalign" -p 4 "$T/overlay.apk" "$T/LineageSdkN7100.apk"
+    "$BUILD_TOOLS/apksigner" sign --key "$TESTKEY/testkey.pk8" --cert "$TESTKEY/testkey.x509.pem" \
+        --v4-signing-enabled false "$T/LineageSdkN7100.apk" 2> /dev/null
+    signer() { "$BUILD_TOOLS/apksigner" verify --print-certs "$1" 2> /dev/null | grep -m1 'SHA-256'; }
+    [ "$(signer "$T/LineageSdkN7100.apk")" = "$(signer "$T/old/overlay/LineageSdkN7100.apk")" ] ||
+        die "overlay: not signed with the key of the release"
+    for v in $(sed -nE 's/.*<integer name="([^"]*)">([0-9]+)<.*/\1=\2/p' "$O/res/values/config.xml"); do
+        "$BUILD_TOOLS/aapt2" dump resources "$T/LineageSdkN7100.apk" | grep -A1 "integer/${v%=*}\$" |
+            grep -q "() ${v#*=}\$" || die "overlay: $v missing"
+    done
+fi
+
+step "vendor image"
+# vendor-files.txt: <path> <replace|new> <mode> <group> <label> <where it comes from>
+while read -r path how mode group label from; do
+    case "$path" in ''|'#'*) continue ;; esac
+    case "$from" in
+        payload) f=$PAY/${path##*/} ;;
+        release:*) f=$T/old/${from#*:} ;;
+        overlay) f=$T/${path##*/}; [ "${STOP:-}" = vendor ] && continue ;;
+        *) f=$R/$from ;;
+    esac
+    [ -s "$f" ] || die "$path: $f missing"
+    install -D -m 644 "$f" "$T/stage/$path"
+    echo "$path $how $mode $group $label"
+done < "$RP/vendor-files.txt" > "$T/files"
+for m in "$P"/modules/*.ko; do
+    install -D -m 644 "$m" "$T/stage/lib/modules/${m##*/}"
+    echo "lib/modules/${m##*/} replace 0644 0 vendor_file"
+done >> "$T/files"
+! grep -lr $'\r' "$T"/stage/bin/*.sh "$T"/stage/etc || die "CRLF line ends"
+
+while read -r path how mode group label; do
+    # the attribute has a terminating NUL, which debugfs only writes when it comes from a file
+    [ -e "$T/label/$label" ] || printf 'u:object_r:%s:s0\0' "$label" > "$T/label/$label"
+    if [ -e "$T/old/$path" ]; then have=replace; else have=new; fi
+    [ $have = "$how" ] || die "$path: $have, vendor-files.txt says $how"
+    b=${path##*/}
+    echo "cd /${path%/*}"
+    [ $have = new ] || echo "rm $b"
+    echo "write $T/stage/$path $b"
+    echo "set_inode_field $b mode 0100${mode#0}"
+    echo "set_inode_field $b uid 0"
+    echo "set_inode_field $b gid $group"
+    echo "ea_set -f $T/label/$label $b security.selinux"
+done < "$T/files" > "$T/write.cmd"
+dbg -w "$T/vendor.img" "$T/write.cmd" > /dev/null
+e2fsck -fn "$T/vendor.img" > "$T/e2fsck.log" 2>&1 || die "e2fsck: $(cat "$T/e2fsck.log")"
+
+# read everything back: our files as intended, all others as they were
+debugfs -R "rdump / $T/new" "$T/vendor.img" > /dev/null 2>&1
+(cd "$T/stage" && find . -type f | sort) | while read -r f; do
+    cmp "$T/stage/$f" "$T/new/$f" || die "$f: not what was written"
+done
+diff <(cut -d' ' -f1 "$T/files" | sort) \
+    <(diff -rq --no-dereference "$T/old" "$T/new" | sed -E "s#^Files $T/old/(.*) and .* differ\$#\1#; s#^Only in $T/new/?(.*): (.*)\$#\1/\2#" |
+        cat - <(while read -r path _; do cmp -s "$T/old/$path" "$T/new/$path" && echo "$path"; done < "$T/files") | sort) ||
+    die "other files than the intended ones changed"
+awk '{ print "stat /" $1; print "ea_get /" $1 " security.selinux" }' "$T/files" > "$T/read.cmd"
+dbg "$T/vendor.img" "$T/read.cmd" | awk '
+    /^debugfs: stat / { p = substr($3, 2) }
+    /Mode: +[0-7]+/ { match($0, /Mode: +[0-7]+/); m = substr($0, RSTART, RLENGTH); sub(/Mode: +/, "", m) }
+    /^User:/ { u = $2; g = $4 }
+    /^security.selinux/ { l = $0; sub(/.*u:object_r:/, "", l); sub(/:s0\\000"$/, "", l); print p, m, u, g, l }' > "$T/have"
+awk '{ print $1, $3, 0, $4, $5 }' "$T/files" | diff - "$T/have" || die "mode, owner or label wrong"
+
+# shared libraries: each one a file of ours needs is in the vendor image, or one that the
+# release's own vendor files get from the system
+needed() { { llvm-readelf -d "$1" 2> /dev/null || true; } | sed -nE 's/.*NEEDED.*\[(.*)\]/\1/p'; }
+find "$T/old" -path "$T/old/lib/modules" -prune -o -type f \( -name '*.so' -o -path '*/bin/*' \) -print |
+    while read -r f; do needed "$f"; done | sort -u > "$T/needed.release"
+while read -r path _; do
+    case "$path" in *.ko|*.sh|etc/*|overlay/*) continue ;; esac
+    needed "$T/stage/$path" | while read -r l; do
+        [ -e "$T/new/lib/$l" ] || [ -e "$T/new/lib/egl/$l" ] || grep -qx "$l" "$T/needed.release" ||
+            die "$path needs $l, which isn't there"
+    done
+done < "$T/files"
+echo "$(wc -l < "$T/files") files written, the others unchanged"
+[ "${STOP:-}" != vendor ] || { echo "stopped after the vendor image, as asked"; exit 0; }
+
+step "boot images"
+unpack_bootimg --boot_img "$T/zip/boot.img" --out "$T/boot" --format mkbootimg -0 > "$T/boot.args"
+mapfile -d '' -t ARGS < "$T/boot.args"
+mkdir "$T/out"
+# both panels are in the device tree appended to the zImage, one of them with status "okay"
+enabled_panel() {
+    local off; off=$(grep -abPo '\xd0\x0d\xfe\xed' "$1" | tail -1 | cut -d: -f1)
+    tail -c +$((off + 1)) "$1" | dtc -q -I dtb -O dts | awk '
+        $1 ~ /^panel-.*@/ { p = $1; gsub(/^panel-|@.*/, "", p) }
+        p && $1 == "status" { if (/"okay"/) print p; p = "" }'
+}
+for panel in ea8061 s6evr02; do
+    case $panel in ea8061) k=$P/kernel/zImage-dtb ;; *) k=$P/kernel/zImage-dtb-$panel ;; esac
+    a=("${ARGS[@]}")
+    for i in "${!a[@]}"; do [ "${a[$i]}" != --kernel ] || a[$((i + 1))]=$k; done
+    mkbootimg "${a[@]}" -o "$T/out/boot-$panel.img"
+    [ "$(stat -c %s "$T/out/boot-$panel.img")" -le $BOOT_MAX ] || die "boot-$panel.img: too big for BOOT"
+    unpack_bootimg --boot_img "$T/out/boot-$panel.img" --out "$T/boot-$panel" > /dev/null
+    cmp "$k" "$T/boot-$panel/kernel" && cmp "$T/boot/ramdisk" "$T/boot-$panel/ramdisk" || die "boot-$panel.img: wrong contents"
+    [ "$(enabled_panel "$T/boot-$panel/kernel")" = "$panel" ] || die "$k: its device tree isn't for the $panel panel"
+done
+! cmp -s "$T/out/boot-ea8061.img" "$T/out/boot-s6evr02.img" || die "both boot images are the same"
+
+step "zip"
+line() { # <name> <file>
+    local s; s=$(stat -c %s "$2")
+    echo "$1 $s $(sha1sum < "$2" | cut -d' ' -f1) $((s % 1048576 ? 0 : s / 1048576))"
+}
+{
+    line boot-ea8061 "$T/out/boot-ea8061.img"
+    line boot-s6evr02 "$T/out/boot-s6evr02.img"
+    image_line system
+    line vendor "$T/vendor.img"
+} > "$T/out/images.txt"
+gzip -n -6 < "$T/vendor.img" > "$T/out/vendor.img.gz"
+mv "$T/zip/system.img.gz" "$T/out/"
+MEMBERS="boot-ea8061.img boot-s6evr02.img system.img.gz vendor.img.gz"
+(cd "$T/out" && sha1sum $MEMBERS | sed 's/  / /') > "$T/out/members.txt"
+G=META-INF/com/google/android
+mkdir -p "$T/out/$G"
+install -m 755 "$RP/update-binary" "$T/out/$G/update-binary"
+echo "# dummy, see update-binary" > "$T/out/$G/updater-script"
+sh -n "$T/out/$G/update-binary"
+rm -f "$OUT"
+(cd "$T/out" && zip -q -0 -X "$OUT" $MEMBERS && zip -q -9 -X "$OUT" images.txt members.txt $G/update-binary $G/updater-script)
+while read -r sum f; do
+    [ "$(unzip -p "$OUT" "$f" | sha1sum | cut -d' ' -f1)" = "$sum" ] || die "$f in the zip is damaged"
+done < "$T/out/members.txt"
+(cd "$(dirname "$OUT")" && sha256sum "$(basename "$OUT")" | tee "$(basename "$OUT").sha256")
+{
+    echo "base: $(basename "$SRC") sha256 $BASE_SHA256"
+    echo "tree: $(git -C "$R" rev-parse HEAD)$(git -C "$R" diff --quiet HEAD || echo ' with uncommitted changes')"
+    cat "$T/out/images.txt"
+    (cd "$T/stage" && find . -type f ! -name '*.ko' | sort | xargs sha1sum)
+    echo "modules: $(ls "$P/modules" | wc -l), see BUILD.sha256 $(sha256sum < "$P/BUILD.sha256" | cut -d' ' -f1)"
+} > "$OUT.contents.txt"
+ls -l "$OUT"

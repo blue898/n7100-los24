@@ -1,0 +1,180 @@
+#!/sbin/sh
+# LineageOS 24 for the Galaxy Note II (GT-N7100), mainline kernel: writes the images to the
+# Samsung partitions and checks them. Coming from another OS (stock, LineageOS 21), /data and
+# /metadata are cleared so that Android sets them up (file-based encryption) on first boot.
+#
+# The Note II was built with two display panels, EA8061 and S6EVR02. The kernel's device tree
+# describes one of them, so the zip has two boot images and the panel decides which is written.
+# Everything that can go wrong before the first write is checked before the first write.
+OUTFD=$2
+ZIP=$3
+# what goes wrong, for a look over adb (or TWRP's file manager)
+exec 2>/tmp/los24-install.log
+ui_print() { echo "ui_print $1" > /proc/self/fd/$OUTFD; echo "ui_print" > /proc/self/fd/$OUTFD; }
+abort() { ui_print "ERROR: $1"; ui_print "Not complete: install again before you restart the phone."; exit 1; }
+unchanged() { ui_print "ERROR: $1"; ui_print "Nothing was written: the phone is as it was."; exit 1; }
+
+part() {
+    for d in /dev/block/by-name /dev/block/platform/*/by-name /dev/block/platform/*/*/by-name; do
+        [ -e "$d/$1" ] && { readlink -f "$d/$1"; return; }
+    done
+}
+
+ui_print "LineageOS 24 for the GT-N7100 (mainline Linux)"
+BOOT=$(part BOOT); SYSTEM=$(part SYSTEM); VENDOR=$(part HIDDEN)
+USERDATA=$(part USERDATA); CACHE=$(part CACHE); OTA=$(part OTA)
+[ -n "$BOOT" ] && [ -n "$SYSTEM" ] && [ -n "$VENDOR" ] && [ -n "$USERDATA" ] && [ -n "$CACHE" ] &&
+    [ -n "$OTA" ] || unchanged "Samsung partitions BOOT/SYSTEM/HIDDEN/USERDATA/CACHE/OTA not found: not a GT-N7100?"
+grep -qiE "smdk4x12|n7100|t03g" /proc/cmdline /proc/cpuinfo 2>/dev/null || unchanged "not a GT-N7100"
+
+# TWRP's Samsung kernel has the drivers of both panels, picks one by the OLED ID pin and logs
+# which; the LCD class device belongs to the same one. /tmp/n7100-panel overrides that.
+panel_is() {
+    dmesg 2>/dev/null | grep -qE "$1 lcd panel driver has been probed|lcd panel: [+-]?$1_(power_on|power_off|check_fb|fb_suspend|fb_resume)" ||
+        readlink -f /sys/class/lcd/panel/device 2>/dev/null | grep -q "$1"
+}
+PANEL=""
+if [ -s /tmp/n7100-panel ]; then
+    read -r PANEL < /tmp/n7100-panel
+    case "$PANEL" in
+        ea8061|s6evr02) ui_print "Display panel (from /tmp/n7100-panel): $PANEL" ;;
+        *) unchanged "/tmp/n7100-panel has to say ea8061 or s6evr02" ;;
+    esac
+else
+    panel_is ea8061 && PANEL=ea8061
+    if panel_is s6evr02; then
+        [ -z "$PANEL" ] || unchanged "this recovery names both display panels (EA8061 and S6EVR02)"
+        PANEL=s6evr02
+    fi
+    if [ -z "$PANEL" ]; then
+        ui_print "The display panel isn't known, and with the wrong boot image the screen stays black."
+        ui_print "Restart TWRP and install right away. If you know the panel:"
+        ui_print "  adb shell 'echo s6evr02 > /tmp/n7100-panel'   (or ea8061)"
+        unchanged "display panel not recognised"
+    fi
+    ui_print "Display panel: $PANEL"
+fi
+
+# What is installed decides whether /data is kept. Nothing may be mounted for that: a device that
+# TWRP has mounted can't be mounted read-only here, and would look like another OS.
+in_use() { # <device>: is it mounted?
+    while read -r dev dir rest; do
+        [ "$(readlink -f "$dev")" = "$1" ] && return 0
+    done < /proc/mounts
+    return 1
+}
+case "$ZIP" in /data/*|/sdcard/*) ON_DATA=1 ;; *) ON_DATA=0; umount /data ;; esac
+cat /proc/mounts > /tmp/los24-mounts.txt
+while read -r dev dir rest; do
+    case "$(readlink -f "$dev")" in
+        "$SYSTEM"|"$VENDOR"|"$CACHE") umount "$dir" ;;
+        "$USERDATA") [ $ON_DATA = 1 ] || umount "$dir" ;;
+    esac
+done < /tmp/los24-mounts.txt
+for n in SYSTEM HIDDEN CACHE; do
+    in_use "$(part $n)" && unchanged "$n is in use: restart TWRP and install right away"
+done
+unclear() { # <partition>: neither an update nor a new installation for certain, so don't decide
+    ui_print "$1 can't be read, so it isn't clear whether your data can be kept."
+    ui_print "Restart TWRP and try again. For a new installation that clears the data:"
+    ui_print "Wipe > Advanced Wipe > System, then install."
+    unchanged "$1 can't be read"
+}
+look() { # <partition> <device> <directory>: mount read-only
+    mkdir -p "$3"
+    mount -o ro -t ext4 "$2" "$3" && return 0
+    # the ext4 magic, bytes 53 ef
+    [ "$(dd if="$2" bs=1 skip=1080 count=2 | sha1sum | cut -d" " -f1)" = 3a928aa26aafb3e82b926fe6c742e117ac9b5b0a ] && unclear "$1"
+    return 1
+}
+
+# Is this already our build (n7100, Android 17 or later: an update, keep the data)? LineageOS 21
+# for the n7100 has the same device name, but SDK 34. A system directory without a readable version
+# is what an interrupted installation leaves.
+UPDATE=0
+if look SYSTEM "$SYSTEM" /tmp/los24sys; then
+    P=/tmp/los24sys/system/build.prop
+    SDK=$(sed -n "s/^ro.system.build.version.sdk=//p" $P)
+    grep -q "^ro.product.system.device=n7100" $P && [ "${SDK:-0}" -ge 37 ] && UPDATE=1
+    [ -d /tmp/los24sys/system ] && [ -z "$SDK" ] && { umount /tmp/los24sys; unclear SYSTEM; }
+    umount /tmp/los24sys
+fi
+# /metadata is on CACHE, OTA holds the bootloader message (/misc). Builds before 2026-11-03 had
+# /metadata on OTA: an update from one of them starts /metadata afresh.
+OURMETA=0
+if [ $UPDATE = 1 ]; then
+    if look CACHE "$CACHE" /tmp/los24meta; then
+        [ -d /tmp/los24meta/aconfig ] && OURMETA=1
+        umount /tmp/los24meta
+    fi
+else
+    { [ $ON_DATA = 1 ] || in_use "$USERDATA"; } && unchanged "a new installation clears the internal storage: install with adb sideload or from an SD card"
+fi
+
+# images.txt: <name> <size> <sha1> <size in MiB, 0 if not whole MiB> (32-bit shells can't
+# compute with the 2 GiB of system); members.txt: <sha1> <file in the zip>
+unzip -p "$ZIP" images.txt > /tmp/los24-images.txt
+unzip -p "$ZIP" members.txt > /tmp/los24-members.txt
+fits() { # <name> <device>: is the partition big enough?
+    set -- $1 $2 $(grep "^$1 " /tmp/los24-images.txt | cut -d" " -f2,4)
+    [ -n "$4" ] || unchanged "images.txt: $1 missing"
+    need=$4; [ "$need" -gt 0 ] || need=$(($3 / 1048576 + 1))
+    have=$(cat "/sys/class/block/${2##*/}/size" 2>/dev/null)
+    [ -n "$have" ] || { ui_print "Size of ${2##*/} not known, not checked"; return; }
+    [ $((have / 2048)) -ge "$need" ] || unchanged "$1 needs $need MiB, its partition has $((have / 2048)) MiB"
+}
+fits "boot-$PANEL" "$BOOT"
+fits system "$SYSTEM"
+fits vendor "$VENDOR"
+ui_print "Checking the package..."
+for f in "boot-$PANEL.img" system.img.gz vendor.img.gz; do
+    want=$(grep " $f\$" /tmp/los24-members.txt | cut -d" " -f1)
+    got=$(unzip -p "$ZIP" "$f" | sha1sum | cut -d" " -f1)
+    [ -n "$want" ] && [ "$got" = "$want" ] || unchanged "$f in the zip is damaged: copy the zip to the phone again"
+done
+
+write() { # <name> <dev> <member> <gz>; images.txt adds <size> <sha1> <MiB>
+    set -- $1 $2 $3 $4 $(grep "^$1 " /tmp/los24-images.txt | cut -d" " -f2,3,4)
+    ui_print "Writing $1..."
+    if [ "$4" = gz ]; then
+        unzip -p "$ZIP" "$3" | gunzip -c | dd of="$2" bs=1048576 2>/dev/null || abort "writing $1 failed"
+    else
+        unzip -p "$ZIP" "$3" | dd of="$2" bs=1048576 2>/dev/null || abort "writing $1 failed"
+    fi
+    sync
+    if [ "${7:-0}" -gt 0 ]; then
+        got=$(dd if="$2" bs=1048576 count=$7 2>/dev/null | sha1sum | cut -d" " -f1)
+    else
+        got=$(head -c "$5" "$2" | sha1sum | cut -d" " -f1)
+    fi
+    [ "$got" = "$6" ] || abort "$1 doesn't match what was written (got $got)"
+}
+
+clear() { # <partition> <device> <MiB>: without a superblock Android formats it on first boot
+    dd if=/dev/zero of="$2" bs=1048576 count="$3" 2>/dev/null || abort "clearing $1 failed"
+    sync
+}
+clear_metadata() { clear CACHE "$CACHE" 16; clear OTA "$OTA" 8; }
+
+# Before the system is written: if that is interrupted, the next attempt can find a system that
+# looks like an update and would keep the other OS's /data, which this one can't start with.
+if [ $UPDATE = 0 ]; then
+    ui_print "New installation: clearing /data and /metadata"
+    ui_print "(Android formats and encrypts them on first boot)"
+    clear USERDATA "$USERDATA" 16
+    clear_metadata
+fi
+
+write "boot-$PANEL" "$BOOT" "boot-$PANEL.img" raw
+write system "$SYSTEM" system.img.gz gz
+write vendor "$VENDOR" vendor.img.gz gz
+
+# The recovery partition stays as it is: this zip has no recovery image.
+
+if [ $UPDATE = 1 ]; then
+    [ $OURMETA = 1 ] || clear_metadata
+    ui_print "Update of LineageOS 24: data kept"
+fi
+sync
+ui_print "Done. The first boot takes a few minutes."
+exit 0

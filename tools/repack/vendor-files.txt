@@ -1,0 +1,24 @@
+# What tools/repack-release.sh writes into the release's vendor image, next to the kernel modules.
+# <path> <replace|new> <mode> <group> <SELinux type> <source>
+# source: payload (a binary from the payload directory), release:<path> (a file of the release's
+# vendor image under another name), overlay (built by the script), or a file of this tree.
+
+# radio HAL: ICCID, SMSC format, mobile data, call audio. libril shares its C++ runtime, which
+# the vibrator HAL uses as well.
+bin/hw/android.hardware.radio-service.n7100     replace 0755 2000 rild_exec                  payload
+lib/libril-n7100.so                             replace 0644 0    vendor_file                payload
+lib/libc++_shared.so                            new     0644 0    vendor_file                payload
+bin/hw/android.hardware.vibrator-service.n7100  replace 0755 2000 hal_vibrator_default_exec  payload
+
+# call audio service
+bin/n7100-voice                                 new     0755 2000 vendor_file                payload
+bin/n7100-voice.sh                              new     0755 2000 n7100_audio_exec           device/samsung/n7100/callaudio/n7100-voice.sh
+etc/init/n7100-voice.rc                         new     0644 0    vendor_configs_file        device/samsung/n7100/callaudio/n7100-voice.rc
+etc/primary_audio_policy_configuration.xml      replace 0644 0    vendor_configs_file        device/samsung/n7100/rootdir/audio/primary_audio_policy_configuration.xml
+
+# shim in front of Mesa's EGL: ES 3 contexts of the WebView fall back to ES 2
+lib/egl/libEGL_mesa.so                          replace 0644 0    same_process_hal_file      payload
+lib/egl/libEGL_mesa_real.so                     new     0644 0    same_process_hal_file      release:lib/egl/libEGL_mesa.so
+
+# Home wakes the phone
+overlay/LineageSdkN7100.apk                     replace 0644 0    vendor_overlay_file        overlay

@@ -1,7 +1,9 @@
 #!/bin/bash
 # Build the kernel: Linux 7.3.1 + kernel/patches, configured from kernel/base.config (postmarketOS'
 # linux-postmarketos-exynos4) and the fragments, and install it into the device tree's prebuilt/:
-# zImage with the N7100 DTB appended (sboot knows no device tree), modules, the netfilter list.
+# zImage with the N7100 DTB appended (sboot knows no device tree), one for each display panel,
+# modules, the netfilter list, Module.symvers and a list of checksums of all that. Kernel and
+# modules belong together: a module of another build is refused when it's loaded, or worse.
 #
 # usage: tools/build-kernel.sh <linux>
 #   linux  a linux-stable checkout at v7.3.1 (git clone -b v7.3.1 --depth 1
@@ -31,9 +33,9 @@ $M zImage dtbs modules
 size=$(($(stat -c %s arch/arm/boot/Image) + $(stat -c %s arch/arm/boot/zImage)))
 [ $size -lt 35000000 ] || { echo "Image + zImage = $size bytes: too big for sboot's layout"; exit 1; }
 
-rm -rf "$P/kernel" "$P/modules" && mkdir -p "$P/kernel" "$P/modules"
+rm -rf "$P/kernel" "$P/modules" "$P/BUILD.sha256" && mkdir -p "$P/kernel" "$P/modules"
 cat arch/arm/boot/zImage arch/arm/boot/dts/samsung/exynos4412-n7100-ea8061.dtb > "$P/kernel/zImage-dtb"
-# the same kernel for the Note II's other panel (not in the flash zip yet)
+# the same kernel for the Note II's other panel (tools/repack-release.sh puts both into a zip)
 cat arch/arm/boot/zImage arch/arm/boot/dts/samsung/exynos4412-n7100-s6evr02.dtb > "$P/kernel/zImage-dtb-s6evr02"
 MR=$(mktemp -d)
 $M INSTALL_MOD_PATH="$MR" INSTALL_MOD_STRIP=1 modules_install > /dev/null
@@ -43,5 +45,8 @@ find "$MR/lib/modules" -name '*.ko' -exec cp {} "$P/modules/" \;
     sed 's/\.ko$//' | grep -vE '^(nft_|nf_tables|nf_flow_table|ip_vs|ebt|arp|br_|nf_conntrack_bridge)' |
     sort > "$P/modules.netfilter"
 rm -rf "$MR"
+# for tools/repack-release.sh: the CRCs the modules were built against, and what belongs together
+cp Module.symvers "$P/"
+(cd "$P" && find . -type f ! -name BUILD.sha256 | sort | xargs sha256sum) > "$P/BUILD.sha256"
 echo "kernel $(cat include/config/kernel.release): $(stat -c %s "$P/kernel/zImage-dtb") bytes," \
     "$(ls "$P/modules" | wc -l) modules"
