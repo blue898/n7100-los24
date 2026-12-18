@@ -79,10 +79,16 @@ computer.
    [Releases](https://github.com/blue898/n7100-los24/releases) and compare its SHA-256.
 2. Boot TWRP (Volume Up + Home + Power).
 3. In TWRP: Advanced → ADB Sideload. Leave "Wipe Dalvik Cache" and "Wipe Cache" unticked (there is
-   no need for them, and they are untested) and swipe. On the computer: `adb sideload <zip>`. adb stops at
-   about 47 % with "failed to read command" or the like; that is normal, what counts is TWRP's
-   own log. Installing from a microSD card should work too, but is untested.
+   no need for them, and they are untested) and swipe. On the computer: `adb sideload <zip>`. adb can
+   stop before 100 % (here at 47 % and 93 %) with "failed to read command" or the like; that is
+   normal, what counts is TWRP's own log.
 4. Reboot. The first boot of a new installation takes about 8 minutes.
+
+**Without a computer: from a microSD card.** Copy the zip to a card (FAT32). In TWRP: Install →
+Select Storage → Micro SD card, tap the zip and swipe. Don't wipe the cache or Dalvik cache
+afterwards, just reboot. The zip has to be on the card, not in the phone's internal storage: with
+LineageOS 24 on the phone TWRP can't read that, and a new installation erases it. The installer
+supports this, but nobody has tried it with this zip on a phone yet.
 
 With LineageOS 24 on the phone TWRP shows "Failed to mount '/data'", "Failed to mount '/cache'" and
 "Unable to mount storage" in red, also while it wipes the system. That's normal: it can't read
