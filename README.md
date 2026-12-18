@@ -71,7 +71,8 @@ scales at 0.5 (`device/samsung/n7100/firstboot`); Developer options has them.
 
 ## Installing
 
-Needs the stock bootloader (sboot) and TWRP in the recovery partition (3.7.0 tested); the
+Needs the stock bootloader (sboot) and
+[TWRP](https://dl.twrp.me/n7100/) in the recovery partition (3.7.0 tested); the
 partition table stays Samsung's. Make a backup first (TWRP → Backup, with EFS) and keep it on a
 computer.
 
