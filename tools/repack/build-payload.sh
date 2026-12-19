@@ -8,6 +8,9 @@
 # (device/samsung/n7100/vibrator), and the NDK's libc++_shared.so, stripped. In a full build
 # (tools/build-android.sh) Android.bp builds the two HALs.
 #
+# The radio settings of Semco's Wi-Fi modules (brcmfmac4334-sdio.samsung,n7100-semco*.txt) come out of
+# tools/extract-blobs.sh.
+#
 # usage: tools/repack/build-payload.sh <ndk> <tinyalsa> <payload dir>
 #   ndk       Android NDK r28c
 #   tinyalsa  a checkout of https://github.com/tinyalsa/tinyalsa at a7cd26a

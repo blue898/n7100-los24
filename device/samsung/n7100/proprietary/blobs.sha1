@@ -1,5 +1,7 @@
 16a12d605c54f0225c754f536841338ef0aab32b  prebuilt/firmware/brcm/BCM4334B0.hcd
 35076468f51e24e70a58871396d59cfeb204ae54  prebuilt/firmware/brcm/brcmfmac4334-sdio.bin
+aff46c30688a484c0acd56789e3b332a663a2bb6  prebuilt/firmware/brcm/brcmfmac4334-sdio.samsung,n7100-semco.txt
+24510875ddffd477d49e991cdde5facac531a2ec  prebuilt/firmware/brcm/brcmfmac4334-sdio.samsung,n7100-semcosh.txt
 1e0c1073d253a8f97a3fd979dec84076f6ee64c4  prebuilt/firmware/brcm/brcmfmac4334-sdio.samsung,n7100.txt
 9f842ed2eb0a9dd9c5043fa515f4354a3e7f68de  prebuilt/firmware/exynos4_fimc_is_fw.bin
 25c3e1692506f6ecf00a16e00cf3fcc98ab36c49  prebuilt/firmware/exynos4_s5k6a3_setfile.bin

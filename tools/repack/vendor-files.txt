@@ -20,6 +20,10 @@ etc/primary_audio_policy_configuration.xml      replace 0644 0    vendor_configs
 lib/egl/libEGL_mesa.so                          replace 0644 0    same_process_hal_file      payload
 lib/egl/libEGL_mesa_real.so                     new     0644 0    same_process_hal_file      release:lib/egl/libEGL_mesa.so
 
+# radio settings for Semco's Wi-Fi modules, the release has those for Murata's (kernel patch 0149)
+firmware/brcm/brcmfmac4334-sdio.samsung,n7100-semco.txt    new 0644 0 vendor_file            payload
+firmware/brcm/brcmfmac4334-sdio.samsung,n7100-semcosh.txt  new 0644 0 vendor_file            payload
+
 # Home wakes the phone
 overlay/LineageSdkN7100.apk                     replace 0644 0    vendor_overlay_file        overlay
 # lists that are scrolled past their end stay sharp

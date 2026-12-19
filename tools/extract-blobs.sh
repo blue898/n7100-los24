@@ -5,7 +5,8 @@
 #
 # usage: tools/extract-blobs.sh <lineage-21.zip> <stock-system>
 #   lineage-21.zip  LineageOS 21 for the n7100 (21.0-20250120-HTML6405-n7100.zip): its vendor
-#                   image has the modem boot daemon and Samsung's RIL
+#                   image has the modem boot daemon, Samsung's RIL and the radio settings for
+#                   the Wi-Fi modules that aren't Murata's
 #   stock-system    Samsung's stock N7100XXUFNE1 /system: a TWRP backup folder
 #                   (system.ext4.win000, ...) or an unpacked system directory
 #
@@ -50,6 +51,10 @@ dump /bin/cbd "$P/bin/cbd"
 for l in libsec-ril.so libsecnativefeature.so libstlport.so libsqlite.so libexpat.so; do
     dump /lib/$l "$P/lib/$l"
 done
+
+# the driver asks for these by the maker of the module (kernel patch 0149)
+dump /etc/wifi/nvram_net.txt "$FW/brcm/brcmfmac4334-sdio.samsung,n7100-semco.txt"
+dump /etc/wifi/nvram_net.txt_semcosh "$FW/brcm/brcmfmac4334-sdio.samsung,n7100-semcosh.txt"
 
 echo "== stock N7100XXUFNE1 system"
 S=$T/stock

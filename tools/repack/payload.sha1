@@ -4,3 +4,5 @@ fbb325711030e9175b96fff0b01f555716d3eba0  libc++_shared.so
 7a770f8021d1fc4afd299e11885d8f2f249918c4  android.hardware.vibrator-service.n7100
 033163691312d6d77255e49880b08b6b72fef493  libEGL_mesa.so
 40373d91a670cbab73f58969a43062f8d9c8297c  n7100-voice
+aff46c30688a484c0acd56789e3b332a663a2bb6  brcmfmac4334-sdio.samsung,n7100-semco.txt
+24510875ddffd477d49e991cdde5facac531a2ec  brcmfmac4334-sdio.samsung,n7100-semcosh.txt
