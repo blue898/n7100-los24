@@ -1,0 +1,36 @@
+From 6d765567a8cec62374578419a6b142485bdd4065 Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 13:41:55 +0100
+Subject: [PATCH 157/157] ARM: dts: n710x: let a cable wake the phone up
+
+The MAX77693 isn't a wakeup source, so the sleeping phone notices a cable
+only when something else wakes it up, and neither charges with the right
+current nor shows up on the computer until then. With Samsung's kernel it
+wakes the phone.
+
+This also makes max77693_suspend() disable the interrupt, so its handler
+doesn't run before the i2c-gpio bus is back ("Failed to read IRQ
+status: -6").
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ arch/arm/boot/dts/samsung/exynos4412-n710x.dtsi | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/arch/arm/boot/dts/samsung/exynos4412-n710x.dtsi b/arch/arm/boot/dts/samsung/exynos4412-n710x.dtsi
+index 29ab93ac1..b92256e44 100644
+--- a/arch/arm/boot/dts/samsung/exynos4412-n710x.dtsi
++++ b/arch/arm/boot/dts/samsung/exynos4412-n710x.dtsi
+@@ -228,6 +228,9 @@ &ldo25_reg {
+ };
+ 
+ &max77693_pmic {
++	/* a cable wakes the phone, as with Samsung's kernel */
++	wakeup-source;
++
+ 	led {
+ 		compatible = "maxim,max77693-led";
+ 		maxim,boost-mode = <LEDS_BOOST_ADAPTIVE>;
+-- 
+2.53.0
+

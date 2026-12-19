@@ -1,7 +1,7 @@
-From 9a7b9c7dc237d55e537d21d233f5b99e5f6ec809 Mon Sep 17 00:00:00 2001
+From 397c0f477890366e8f8326ac8cb79d1e3d02c4e8 Mon Sep 17 00:00:00 2001
 From: blue898 <201240079+blue898@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 11:36:41 +0100
-Subject: [PATCH 151/154] pinctrl: samsung: take the bank's lock while
+Subject: [PATCH 151/157] pinctrl: samsung: take the bank's lock while
  restoring it
 
 samsung_pinctrl_resume() runs in the early phase, when the interrupts of
@@ -12,12 +12,13 @@ the register's value after sleep.
 
 That's what happens on the Galaxy Note II. GPM2CON holds the function of
 the touchscreen's interrupt (gpm2-3) and of the i2c-gpio bus to the
-MAX77693 (gpm2-0 and gpm2-1). Plugging a charger in wakes the phone up
-through the MAX77693, whose handler talks to the chip before and while
-the pins are restored ("Failed to read IRQ status: -6" until the pads
-are back). When the two collide, GPM2CON is 0 and gpm2-3 an input
-instead of an interrupt. The next suspend saves that, so the touchscreen
-is dead until the phone is restarted, however often it's powered up.
+MAX77693 (gpm2-0 and gpm2-1). If a cable was plugged in while the phone
+slept, the interrupt of the MAX77693 is pending when the phone wakes up,
+and the handler talks to the chip before and while the pins are restored
+("Failed to read IRQ status: -6" until the pads are back). When the two
+collide, GPM2CON is 0 and gpm2-3 an input instead of an interrupt. The
+next suspend saves that, so the touchscreen is dead until the phone is
+restarted, however often it's powered up.
 
 Take the lock, as everyone else who writes these registers does, for
 those of the external interrupts too.
@@ -28,7 +29,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 18 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/pinctrl/samsung/pinctrl-samsung.c b/drivers/pinctrl/samsung/pinctrl-samsung.c
-index 5ecc9ed4c..67a0ba2e1 100644
+index 5ecc9ed4c..928467817 100644
 --- a/drivers/pinctrl/samsung/pinctrl-samsung.c
 +++ b/drivers/pinctrl/samsung/pinctrl-samsung.c
 @@ -1403,6 +1403,7 @@ static int __maybe_unused samsung_pinctrl_resume(struct device *dev)
@@ -46,7 +47,7 @@ index 5ecc9ed4c..67a0ba2e1 100644
 +	/*
 +	 * Device interrupts are on again since the end of the noirq phase, so
 +	 * a handler may be changing other pins of a bank while it's restored,
-+	 * e.g. that of a chip behind an i2c-gpio bus that woke the system up.
++	 * e.g. that of a chip behind an i2c-gpio bus that has something to report.
 +	 * Without the lock, its read-modify-write could put the register's
 +	 * reset value back over what has just been restored.
 +	 */

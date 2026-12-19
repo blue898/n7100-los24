@@ -1,0 +1,48 @@
+From 9bb512a48fe7e6ac432f3ed535640b07c9d3eb8e Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 13:41:55 +0100
+Subject: [PATCH 155/157] usb: dwc2: connect the gadget when the role is set to
+ device
+
+Since there is a role switch, dwc2_hsotg_core_connect() removes the soft
+disconnect only while the B session is valid. On the Exynos 4412 that bit
+follows VBUS, whatever the override bits say. A gadget that is bound while
+no cable is in stays disconnected, and with the session interrupts masked
+(keep_l0) nothing connects it later. Android binds the gadget again when a
+cable is pulled out, so the computer doesn't see the phone when it's
+plugged in the next time, until the phone has slept and dwc2_resume()
+connects it.
+
+Binding the gadget again with the cable in helps. Do what that does when
+the role is set to device and the gadget is still disconnected: initialize
+the core and connect. The connector's driver has to set the role whenever
+a cable is plugged in.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/usb/dwc2/drd.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/drivers/usb/dwc2/drd.c b/drivers/usb/dwc2/drd.c
+index 9892845d5..0d0f1a131 100644
+--- a/drivers/usb/dwc2/drd.c
++++ b/drivers/usb/dwc2/drd.c
+@@ -141,6 +141,15 @@ static int dwc2_drd_role_sw_set(struct usb_role_switch *sw, enum usb_role role)
+ 	} else if (role == USB_ROLE_DEVICE) {
+ 		already = dwc2_ovr_bvalid(hsotg, true);
+ 		if (dwc2_is_device_enabled(hsotg)) {
++			/*
++			 * A gadget that was bound while no cable was in is still
++			 * disconnected, and with keep_l0 the core doesn't tell
++			 * about the new session. Start over, as after system
++			 * sleep; leave one that's connected alone.
++			 */
++			if (hsotg->params.keep_l0 && dwc2_is_device_mode(hsotg) &&
++			    (dwc2_readl(hsotg, DCTL) & DCTL_SFTDISCON))
++				dwc2_hsotg_core_init_disconnected(hsotg, false);
+ 			/* This clear DCTL.SFTDISCON bit */
+ 			dwc2_hsotg_core_connect(hsotg);
+ 		}
+-- 
+2.53.0
+
