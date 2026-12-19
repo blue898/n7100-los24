@@ -65,8 +65,8 @@ scales at 0.5 (`device/samsung/n7100/firstboot`); Developer options has them.
 - The phone reacts slowly for the first seconds after a wake-up from deep sleep.
 - After a lost connection the first attempts to connect to Wi-Fi can fail; a later one, some seconds
   after them, works. The cause isn't known yet. The kernel log has what the radio's firmware says
-  about it (kernel patch 0148): switch on Rooted debugging in the developer options, then `adb root`
-  and `adb shell dmesg | grep brcmfmac`. It has no network names or addresses in these lines.
+  about it (kernel patch 0148): `adb logcat -b kernel -d | grep brcmfmac`, with USB debugging on.
+  It has no network names or addresses in these lines.
 - Interface animations reach about 40 frames per second, and YouTube's VP9 videos are decoded in
   software.
 - There is no system updater in the settings (`device/samsung/n7100/firstboot` disables it once,
