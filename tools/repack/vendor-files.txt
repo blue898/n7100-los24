@@ -29,6 +29,10 @@ overlay/LineageSdkN7100.apk                     replace 0644 0    vendor_overlay
 # lists that are scrolled past their end stay sharp
 overlay/FrameworksResN7100.apk                  replace 0644 0    vendor_overlay_file        overlay
 
-# a new installation starts with shorter animations; no system updater
+# Android looks for known Wi-Fi networks while the screen is off
+overlay/WifiResN7100.apk                        new     0644 0    vendor_overlay_file        overlay
+
+# a new installation starts with shorter animations; no system updater; the other half of the
+# Wi-Fi scans with the screen off
 bin/n7100-firstboot.sh                          new     0755 2000 n7100_audio_exec           device/samsung/n7100/firstboot/n7100-firstboot.sh
 etc/init/n7100-firstboot.rc                     new     0644 0    vendor_configs_file        device/samsung/n7100/firstboot/n7100-firstboot.rc

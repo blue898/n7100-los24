@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Look for known networks while the screen is off. The BCM4334's firmware can't do that for a
+         sleeping phone (no WoWLAN), so without this a connection that is lost in the pocket only
+         comes back when the screen is switched on. With it Android scans at once, after 20 s
+         (60 s when the phone lies still) and twice that, three times after 5 minutes and ten
+         times after 20 to 30 minutes, and wakes the phone up for it. A flag in the settings has to
+         be on as well, see firstboot/n7100-firstboot.sh. -->
+    <bool name="config_wifiSwPnoEnabled">true</bool>
+</resources>

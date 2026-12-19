@@ -1,0 +1,7 @@
+// Wi-Fi configuration for the Note II
+
+runtime_resource_overlay {
+    name: "WifiResN7100",
+    vendor: true,
+    sdk_version: "current",
+}

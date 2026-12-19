@@ -23,6 +23,17 @@ if [ "$PROVISIONED" = 0 ]; then
     done
 fi
 
+# Look for known Wi-Fi networks while the screen is off: overlay/WifiResN7100 switches that on, but
+# Android also wants this flag, which is off in its code. Only while nobody has set it.
+if [ "$(cmd device_config get wifi software_pno_enabled)" = null ]; then
+    cmd device_config put wifi software_pno_enabled true
+    if [ "$(cmd device_config get wifi software_pno_enabled)" = true ]; then
+        log "Wi-Fi scans with the screen off enabled"
+    else
+        log "Wi-Fi scans with the screen off: failed"
+    fi
+fi
+
 # No system updater: it asks LineageOS' server, which has no builds for the n7100, and TWRP couldn't
 # install what it would download to the encrypted internal storage. Disabled as a whole app, which
 # takes its entry out of Settings and ends its weekly check, also where it ran before (its own

@@ -114,9 +114,10 @@ if [ "${STOP:-}" != vendor ]; then
         "$BUILD_TOOLS/aapt2" dump resources "$1" | sed -E '/^ *(type|Package|Binary)/d; s/^ *resource 0x[0-9a-f]+ /\n/' |
             awk -v RS= '{ gsub(/\n */, " "); print }' | sort
     }
-    # <overlay> <resource>...: what may differ from the release's overlay
+    # <overlay> <resource>...: what may differ from the release's overlay, or all that is in an
+    # overlay the release doesn't have
     build_overlay() {
-        local n=$1 O=$DT/overlay/$1; shift
+        local n=$1 O=$DT/overlay/$1 old=$T/old/overlay/$1.apk signed; shift
         rm -f "$T/res.zip"
         "$BUILD_TOOLS/aapt2" compile --dir "$O/res" -o "$T/res.zip"
         "$BUILD_TOOLS/aapt2" link -o "$T/overlay.apk" --manifest "$O/AndroidManifest.xml" -I "$T/framework-res.apk" \
@@ -125,17 +126,23 @@ if [ "${STOP:-}" != vendor ]; then
         "$BUILD_TOOLS/zipalign" -p 4 "$T/overlay.apk" "$T/$n.apk"
         "$BUILD_TOOLS/apksigner" sign --key "$TESTKEY/testkey.pk8" --cert "$TESTKEY/testkey.x509.pem" \
             --v4-signing-enabled false "$T/$n.apk" 2> /dev/null
-        [ "$(signer "$T/$n.apk")" = "$(signer "$T/old/overlay/$n.apk")" ] ||
+        signed=$(signer "$T/old/overlay/SetupWizardN7100.apk")
+        [ -n "$signed" ] && [ "$(signer "$T/$n.apk")" = "$signed" ] ||
             die "$n: not signed with the key of the release"
         values "$T/$n.apk" > "$T/$n.new"
-        values "$T/old/overlay/$n.apk" > "$T/$n.old"
-        [ -s "$T/$n.old" ] || die "$n: can't read the release's overlay"
+        if [ -e "$old" ]; then
+            values "$old" > "$T/$n.old"
+            [ -s "$T/$n.old" ] || die "$n: can't read the release's overlay"
+        else
+            : > "$T/$n.old"
+        fi
         { diff "$T/$n.old" "$T/$n.new" || true; } | sed -nE 's/^[<>] ([^ ]+).*/\1/p' | sort -u |
             diff <(printf '%s\n' "$@" | sort) - >&2 || die "$n: other differences from the release than the intended ones"
         grep '^>' <(diff "$T/$n.old" "$T/$n.new") || die "$n: nothing changed"
     }
     build_overlay LineageSdkN7100 integer/config_deviceHardwareWakeKeys
     build_overlay FrameworksResN7100 bool/config_avoidGfxAccel
+    build_overlay WifiResN7100 bool/config_wifiSwPnoEnabled
 fi
 
 step "vendor image"
