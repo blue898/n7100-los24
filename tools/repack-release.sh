@@ -140,7 +140,7 @@ if [ "${STOP:-}" != vendor ]; then
             diff <(printf '%s\n' "$@" | sort) - >&2 || die "$n: other differences from the release than the intended ones"
         grep '^>' <(diff "$T/$n.old" "$T/$n.new") || die "$n: nothing changed"
     }
-    build_overlay LineageSdkN7100 integer/config_deviceHardwareWakeKeys
+    build_overlay LineageSdkN7100 integer/config_deviceHardwareKeys integer/config_deviceHardwareWakeKeys
     build_overlay FrameworksResN7100 bool/config_avoidGfxAccel
     build_overlay WifiResN7100 bool/config_wifiSwPnoEnabled
 fi

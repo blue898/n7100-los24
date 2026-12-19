@@ -5,6 +5,12 @@
          LIGHTS_BATTERY_LED -->
     <integer name="config_deviceLightCapabilities">75</integer>
 
+    <!-- Keys the device has: Home (1), Back (2), recent apps (16) and the volume rocker (64). The
+         key left of Home is the menu key on Samsung's firmware, but opens the recent apps here
+         (rootdir/keylayout/tm2-touchkey.kl). It is what Settings -> System -> Buttons offers
+         options for; LineageOS' default is the volume rocker alone. -->
+    <integer name="config_deviceHardwareKeys">83</integer>
+
     <!-- Keys that can wake the device: Home (1), as on Samsung's firmware, and the volume
          rocker (64, LineageOS' default; its wake-up is off in the settings). Without Home in
          here the home_wake_screen setting, on by default, has no effect. -->
