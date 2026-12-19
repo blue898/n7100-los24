@@ -58,4 +58,8 @@
          list instead. It also turns off window blurs (not supported here anyway) and the insets
          for every frame of the keyboard's animation. -->
     <bool name="config_avoidGfxAccel">true</bool>
+
+    <!-- Plugging a cable in or out turns the screen on, as on LineageOS 21
+         (Settings > Display > Wake on plug) -->
+    <bool name="config_unplugTurnsOnScreen">true</bool>
 </resources>
