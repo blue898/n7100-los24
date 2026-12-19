@@ -1,0 +1,73 @@
+From ba1181a907ff8743dae26da39bb60bcc3bcf90bd Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 22:04:13 +0100
+Subject: [PATCH 158/158] usb: dwc2: stay disconnected until there's a gadget
+
+On the Exynos 4412 the soft disconnect is off after a core reset. With
+dr_mode "otg" the PHY stays on after the probe, so the phone shows up on a
+computer it's connected to as soon as the driver has probed, half a minute
+before Android binds a gadget. Nothing answers the computer. Windows gives
+up on the device after about 25 s ("Device Descriptor Request Failed"), and
+doesn't notice the 3 ms disconnect in dwc2_hsotg_core_init_disconnected()
+when the gadget is bound at last. So after a reboot with the cable in, the
+computer doesn't see the phone until it has slept once.
+
+Set the soft disconnect at the end of the probe. dwc2_hsotg_pullup() removes
+it when there's a gadget.
+
+dwc2_conn_id_status_change() connects without looking for a gadget as well,
+so plugging the cable in before Android has bound one would end the same way.
+Connect there only if the gadget is enabled.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/usb/dwc2/hcd.c      |  6 ++++--
+ drivers/usb/dwc2/platform.c | 13 +++++++++++++
+ 2 files changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/usb/dwc2/hcd.c b/drivers/usb/dwc2/hcd.c
+index cd0dc876b..6104f04f8 100644
+--- a/drivers/usb/dwc2/hcd.c
++++ b/drivers/usb/dwc2/hcd.c
+@@ -3193,10 +3193,12 @@ static void dwc2_conn_id_status_change(struct work_struct *work)
+ 		dwc2_enable_global_interrupts(hsotg);
+ 		spin_lock_irqsave(&hsotg->lock, flags);
+ 		dwc2_hsotg_core_init_disconnected(hsotg, false);
+-		spin_unlock_irqrestore(&hsotg->lock, flags);
+ 		/* Enable ACG feature in device mode,if supported */
+ 		dwc2_enable_acg(hsotg);
+-		dwc2_hsotg_core_connect(hsotg);
++		/* Without a gadget, dwc2_hsotg_pullup() connects later */
++		if (dwc2_is_device_enabled(hsotg))
++			dwc2_hsotg_core_connect(hsotg);
++		spin_unlock_irqrestore(&hsotg->lock, flags);
+ 	} else {
+ host:
+ 		/* A-Device connector (Host Mode) */
+diff --git a/drivers/usb/dwc2/platform.c b/drivers/usb/dwc2/platform.c
+index ef0d73077..f7d29962f 100644
+--- a/drivers/usb/dwc2/platform.c
++++ b/drivers/usb/dwc2/platform.c
+@@ -604,6 +604,19 @@ static int dwc2_driver_probe(struct platform_device *dev)
+ 		hsotg->hcd_enabled = 1;
+ 	}
+ 
++	/*
++	 * The core can come out of its reset connected. A host that is there
++	 * already would find a device that doesn't answer, give up on it, and
++	 * miss the short disconnect when a gadget is bound at last.
++	 */
++	if (hsotg->gadget_enabled && dwc2_is_device_mode(hsotg)) {
++		unsigned long flags;
++
++		spin_lock_irqsave(&hsotg->lock, flags);
++		dwc2_hsotg_core_disconnect(hsotg);
++		spin_unlock_irqrestore(&hsotg->lock, flags);
++	}
++
+ 	platform_set_drvdata(dev, hsotg);
+ 	hsotg->hibernated = 0;
+ 
+-- 
+2.53.0
+
