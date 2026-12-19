@@ -17,7 +17,8 @@ DT=$R/device/samsung/n7100
 P=$DT/prebuilt
 cd "$K"
 
-if ! git log --format=%s | grep -qx "ARM: dts: n710x: quiet boot, no charger mode"; then
+# not a pipe: grep -q ends early, and with pipefail git's SIGPIPE would look like "not found"
+if ! grep -qx "ARM: dts: n710x: quiet boot, no charger mode" <(git log --format=%s); then
     git -c user.name=build -c user.email=build@localhost am "$R"/kernel/patches/0*.patch
 fi
 # a checkout that has an older set of the patches would build without the newer ones
