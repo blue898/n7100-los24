@@ -20,6 +20,11 @@ cd "$K"
 if ! git log --format=%s | grep -qx "ARM: dts: n710x: quiet boot, no charger mode"; then
     git -c user.name=build -c user.email=build@localhost am "$R"/kernel/patches/0*.patch
 fi
+# a checkout that has an older set of the patches would build without the newer ones
+last=$(ls "$R"/kernel/patches/0*.patch | tail -1)
+title=$(git mailinfo /dev/null /dev/null < "$last" | sed -n 's/^Subject: //p')
+grep -qxF "$title" <(git log --format=%s) ||
+    { echo "${last##*/} isn't applied in $K: start from a fresh v7.3.1"; exit 1; }
 
 M="make ARCH=arm LLVM=1 -j$(nproc) KBUILD_BUILD_USER=n7100 KBUILD_BUILD_HOST=build"
 cp "$R/kernel/base.config" .config

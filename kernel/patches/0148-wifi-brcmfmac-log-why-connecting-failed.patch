@@ -1,0 +1,71 @@
+From f12c18a0fec2ed41d8cf82b85c1927e356b78327 Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 01:40:00 +0100
+Subject: [PATCH 148/150] wifi: brcmfmac: log why connecting failed
+
+Whatever goes wrong, the driver reports a failed connection as an
+authentication timeout (16), and only a debug message says more. With an
+access point that refuses the first attempt after a lost connection and
+takes the second one that is nothing to work with.
+
+Have the firmware report the access point's answers to authentication and
+association too (BRCMF_E_AUTH, BRCMF_E_ASSOC), and log those that are no
+success: for a refusal the reason is the 802.11 status code. Also log the
+event that ended the attempt. No addresses and no network names, so that
+such a log can be passed on.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../broadcom/brcm80211/brcmfmac/cfg80211.c    | 22 +++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
+index 65395004a..3c1991b28 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
+@@ -6629,6 +6629,10 @@ brcmf_bss_connect_done(struct brcmf_cfg80211_info *cfg,
+ 			clear_bit(BRCMF_VIF_STATUS_ASSOC_SUCCESS,
+ 				  &ifp->vif->sme_state);
+ 			conn_params.status = WLAN_STATUS_AUTH_TIMEOUT;
++			netdev_info(ndev, "connecting on channel %u failed: event %s, status %u, reason %u, flags 0x%x\n",
++				    cfg->channel,
++				    brcmf_fweh_event_name(e->event_code),
++				    e->status, e->reason, e->flags);
+ 		}
+ 		conn_params.links[0].bssid = profile->bssid;
+ 		conn_params.req_ie = conn_info->req_ie;
+@@ -6690,6 +6694,22 @@ brcmf_notify_connect_status_ap(struct brcmf_cfg80211_info *cfg,
+ 	return 0;
+ }
+ 
++/*
++ * The access point's answers to authentication and association. The firmware
++ * draws the conclusion itself and reports it with BRCMF_E_SET_SSID, but says
++ * only here why: for a refusal the reason is the 802.11 status code.
++ */
++static s32
++brcmf_notify_auth_assoc(struct brcmf_if *ifp,
++			const struct brcmf_event_msg *e, void *data)
++{
++	if (e->status != BRCMF_E_STATUS_SUCCESS)
++		netdev_info(ifp->ndev, "%s failed: status %u, reason %u, auth type %d\n",
++			    brcmf_fweh_event_name(e->event_code), e->status,
++			    e->reason, e->auth_type);
++	return 0;
++}
++
+ static s32
+ brcmf_notify_connect_status(struct brcmf_if *ifp,
+ 			    const struct brcmf_event_msg *e, void *data)
+@@ -6922,6 +6942,8 @@ static void brcmf_register_event_handlers(struct brcmf_cfg80211_info *cfg)
+ 			    brcmf_notify_mic_status);
+ 	brcmf_fweh_register(cfg->pub, BRCMF_E_SET_SSID,
+ 			    brcmf_notify_connect_status);
++	brcmf_fweh_register(cfg->pub, BRCMF_E_AUTH, brcmf_notify_auth_assoc);
++	brcmf_fweh_register(cfg->pub, BRCMF_E_ASSOC, brcmf_notify_auth_assoc);
+ 	brcmf_fweh_register(cfg->pub, BRCMF_E_PFN_NET_FOUND,
+ 			    brcmf_notify_sched_scan_results);
+ 	brcmf_fweh_register(cfg->pub, BRCMF_E_IF,
+-- 
+2.53.0
+

@@ -1,0 +1,104 @@
+From 2b82709b11218c02b5fad9a223aacf949ea6c261 Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 01:40:00 +0100
+Subject: [PATCH 149/150] wifi: brcmfmac: sdio: choose the nvram by the maker
+ of the module
+
+Samsung built the same phone with BCM4334 modules of Murata and of Semco,
+which differ in the antenna switch and the calibration and need different
+nvram files. Samsung's driver tells them apart by a vendor tuple in the
+CIS (0x80, type 0x81), with which the modules name their maker.
+
+Do the same: if the maker is known, look for a file with its name behind
+the board's first, e.g. brcmfmac4334-sdio.samsung,n7100-semco.txt, then
+for the board's as before. The ids are those of Samsung's driver
+(vid_info[] in bcmdhd's dhd_custom_sec.c).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../broadcom/brcm80211/brcmfmac/sdio.c        | 58 ++++++++++++++++++-
+ 1 file changed, 57 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/sdio.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/sdio.c
+index 381801af3..6250e931b 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/sdio.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/sdio.c
+@@ -4421,10 +4421,56 @@ static void brcmf_sdio_firmware_callback(struct device *dev, int err,
+ 	device_release_driver(dev);
+ }
+ 
++/*
++ * Samsung's phones were built with Wi-Fi modules of several makers. They name
++ * their maker in a vendor tuple of the CIS: tuple 0x80, type 0x81.
++ */
++#define BRCMF_CIS_TUPLE_VENDOR		0x80
++#define BRCMF_CIS_VENDOR_MAKER		0x81
++#define BRCMF_CIS_MAKER_ID_LEN		5
++
++static const struct {
++	u8 id[BRCMF_CIS_MAKER_ID_LEN];
++	const char *name;
++} brcmf_sdio_module_makers[] = {
++	{ { 0x00, 0x00, 0x00, 0x33, 0x33 }, "semco" },
++	{ { 0x00, 0x00, 0x00, 0xfb, 0x50 }, "semcosh" },
++	{ { 0x00, 0x20, 0xc7, 0x00, 0x00 }, "murata" },
++};
++
++static const char *brcmf_sdio_module_maker(struct brcmf_sdio_dev *sdiodev)
++{
++	const struct sdio_func_tuple *tuple;
++	const u8 *id;
++	int i;
++
++	for (tuple = sdiodev->func1->tuples; tuple; tuple = tuple->next) {
++		if (tuple->code != BRCMF_CIS_TUPLE_VENDOR ||
++		    tuple->size != BRCMF_CIS_MAKER_ID_LEN + 1 ||
++		    tuple->data[0] != BRCMF_CIS_VENDOR_MAKER)
++			continue;
++
++		id = &tuple->data[1];
++		for (i = 0; i < ARRAY_SIZE(brcmf_sdio_module_makers); i++)
++			if (!memcmp(id, brcmf_sdio_module_makers[i].id,
++				    BRCMF_CIS_MAKER_ID_LEN))
++				return brcmf_sdio_module_makers[i].name;
++
++		dev_info(sdiodev->dev, "unknown module maker %*ph\n",
++			 BRCMF_CIS_MAKER_ID_LEN, id);
++		return NULL;
++	}
++
++	return NULL;
++}
++
+ static struct brcmf_fw_request *
+ brcmf_sdio_prepare_fw_request(struct brcmf_sdio *bus)
+ {
++	const char *board_type = bus->sdiodev->settings->board_type;
++	const char *maker = brcmf_sdio_module_maker(bus->sdiodev);
+ 	struct brcmf_fw_request *fwreq;
++	int n = 0;
+ 	struct brcmf_fw_name fwnames[] = {
+ 		{ ".bin", bus->sdiodev->fw_name },
+ 		{ ".txt", bus->sdiodev->nvram_name },
+@@ -4442,7 +4488,17 @@ brcmf_sdio_prepare_fw_request(struct brcmf_sdio *bus)
+ 	fwreq->items[BRCMF_SDIO_FW_NVRAM].type = BRCMF_FW_TYPE_NVRAM;
+ 	fwreq->items[BRCMF_SDIO_FW_CLM].type = BRCMF_FW_TYPE_BINARY;
+ 	fwreq->items[BRCMF_SDIO_FW_CLM].flags = BRCMF_FW_REQF_OPTIONAL;
+-	fwreq->board_types[0] = bus->sdiodev->settings->board_type;
++
++	/* The antenna switch and the calibration differ between the makers */
++	if (board_type && maker) {
++		dev_info(bus->sdiodev->dev, "module made by %s\n", maker);
++		fwreq->board_types[n] = devm_kasprintf(bus->sdiodev->dev,
++						       GFP_KERNEL, "%s-%s",
++						       board_type, maker);
++		if (fwreq->board_types[n])
++			n++;
++	}
++	fwreq->board_types[n] = board_type;
+ 
+ 	return fwreq;
+ }
+-- 
+2.53.0
+
