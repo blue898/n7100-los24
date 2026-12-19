@@ -1,0 +1,86 @@
+From 9a7b9c7dc237d55e537d21d233f5b99e5f6ec809 Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 11:36:41 +0100
+Subject: [PATCH 151/154] pinctrl: samsung: take the bank's lock while
+ restoring it
+
+samsung_pinctrl_resume() runs in the early phase, when the interrupts of
+devices are on again, and writes the registers of a bank without its
+lock. A handler that changes another pin of the bank at that moment can
+undo the restore: its read-modify-write puts back what it read before,
+the register's value after sleep.
+
+That's what happens on the Galaxy Note II. GPM2CON holds the function of
+the touchscreen's interrupt (gpm2-3) and of the i2c-gpio bus to the
+MAX77693 (gpm2-0 and gpm2-1). Plugging a charger in wakes the phone up
+through the MAX77693, whose handler talks to the chip before and while
+the pins are restored ("Failed to read IRQ status: -6" until the pads
+are back). When the two collide, GPM2CON is 0 and gpm2-3 an input
+instead of an interrupt. The next suspend saves that, so the touchscreen
+is dead until the phone is restarted, however often it's powered up.
+
+Take the lock, as everyone else who writes these registers does, for
+those of the external interrupts too.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/pinctrl/samsung/pinctrl-samsung.c | 20 ++++++++++++++++++--
+ 1 file changed, 18 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/pinctrl/samsung/pinctrl-samsung.c b/drivers/pinctrl/samsung/pinctrl-samsung.c
+index 5ecc9ed4c..67a0ba2e1 100644
+--- a/drivers/pinctrl/samsung/pinctrl-samsung.c
++++ b/drivers/pinctrl/samsung/pinctrl-samsung.c
+@@ -1403,6 +1403,7 @@ static int __maybe_unused samsung_pinctrl_resume(struct device *dev)
+ {
+ 	struct samsung_pinctrl_drv_data *drvdata = dev_get_drvdata(dev);
+ 	struct samsung_pin_bank *bank;
++	unsigned long flags;
+ 	int ret;
+ 	int i;
+ 
+@@ -1417,10 +1418,21 @@ static int __maybe_unused samsung_pinctrl_resume(struct device *dev)
+ 		return ret;
+ 	}
+ 
++	/*
++	 * Device interrupts are on again since the end of the noirq phase, so
++	 * a handler may be changing other pins of a bank while it's restored,
++	 * e.g. that of a chip behind an i2c-gpio bus that woke the system up.
++	 * Without the lock, its read-modify-write could put the register's
++	 * reset value back over what has just been restored.
++	 */
+ 	for (i = 0; i < drvdata->nr_banks; i++) {
+ 		bank = &drvdata->pin_banks[i];
+-		if (drvdata->resume)
+-			drvdata->resume(bank);
++		if (!drvdata->resume)
++			continue;
++
++		raw_spin_lock_irqsave(&bank->slock, flags);
++		drvdata->resume(bank);
++		raw_spin_unlock_irqrestore(&bank->slock, flags);
+ 	}
+ 
+ 	for (i = 0; i < drvdata->nr_banks; i++) {
+@@ -1434,6 +1446,8 @@ static int __maybe_unused samsung_pinctrl_resume(struct device *dev)
+ 		if (!widths[PINCFG_TYPE_CON_PDN])
+ 			continue;
+ 
++		raw_spin_lock_irqsave(&bank->slock, flags);
++
+ 		if (widths[PINCFG_TYPE_FUNC] * bank->nr_pins > 32) {
+ 			/* Some banks have two config registers */
+ 			pr_debug("%s @ %p (con %#010x %08x => %#010x %08x)\n",
+@@ -1452,6 +1466,8 @@ static int __maybe_unused samsung_pinctrl_resume(struct device *dev)
+ 		for (type = 0; type < PINCFG_TYPE_NUM; type++)
+ 			if (widths[type])
+ 				writel(bank->pm_save[type], reg + offs[type]);
++
++		raw_spin_unlock_irqrestore(&bank->slock, flags);
+ 	}
+ 
+ 	clk_disable(drvdata->pclk);
+-- 
+2.53.0
+

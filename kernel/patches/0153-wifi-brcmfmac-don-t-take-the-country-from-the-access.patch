@@ -1,0 +1,39 @@
+From 319d2c58c7ba2fb9b123b819ba11165c848f38fb Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 11:38:26 +0100
+Subject: [PATCH 153/154] wifi: brcmfmac: don't take the country from the
+ access point
+
+cfg80211 tells the driver about the country in an AP's beacons as well,
+after connecting to it. Android sets the country from the mobile network
+and does that before it connects. An AP's country may be wrong, and the
+firmware would switch to it while it's associated.
+
+This had no effect on the BCM4334 so far, as it had no country codes at
+all. Leave it that way now that it gets some.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
+index 51959bef4..8dfdf2c1a 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
+@@ -8438,6 +8438,12 @@ static void brcmf_cfg80211_reg_notifier(struct wiphy *wiphy,
+ 	if (req->alpha2[0] == '0' && req->alpha2[1] == '0')
+ 		return;
+ 
++	/* That of an AP comes when the association is done and may be wrong,
++	 * stay with the one from user space
++	 */
++	if (req->initiator == NL80211_REGDOM_SET_BY_COUNTRY_IE)
++		return;
++
+ 	/* ignore non-ISO3166 country codes */
+ 	for (i = 0; i < 2; i++)
+ 		if (req->alpha2[i] < 'A' || req->alpha2[i] > 'Z') {
+-- 
+2.53.0
+

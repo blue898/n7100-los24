@@ -1,0 +1,112 @@
+From 2435c3cd5bd0890b0a7d186da995854b0042ab50 Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 11:38:26 +0100
+Subject: [PATCH 152/154] wifi: brcmfmac: ISO3166 code for countries that
+ aren't in the ccode map
+
+A firmware can want special revisions for some countries and revision 0
+for the rest. That of the BCM4334 in Samsung's phones is one: other
+revisions of the countries in Samsung's table are deleted in it, but not
+revision 0 of any country. With brcm,ccode-map the driver ignored the
+countries that aren't in the map, so the firmware stayed with that of the
+nvram file; with brcm,ccode-map-trivial those in it would get revision 0.
+
+Let the two properties complement each other: the map for the countries
+that are in it, the trivial mapping for the others.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../net/wireless/brcm,bcm4329-fmac.yaml       |  5 ++---
+ .../broadcom/brcm80211/brcmfmac/cfg80211.c    | 20 +++++++++++++------
+ .../wireless/broadcom/brcm80211/brcmfmac/of.c | 12 +++++------
+ 3 files changed, 22 insertions(+), 15 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/net/wireless/brcm,bcm4329-fmac.yaml b/Documentation/devicetree/bindings/net/wireless/brcm,bcm4329-fmac.yaml
+index 81fd3e374..b93bf5888 100644
+--- a/Documentation/devicetree/bindings/net/wireless/brcm,bcm4329-fmac.yaml
++++ b/Documentation/devicetree/bindings/net/wireless/brcm,bcm4329-fmac.yaml
+@@ -94,9 +94,8 @@ properties:
+       Use a trivial mapping of ISO3166 country codes to brcmfmac firmware
+       country code and revision: cc -> { cc, 0 }. In other words, assume that
+       the CLM blob firmware uses ISO3166 country codes as well, and that all
+-      revisions are zero. This property is mutually exclusive with
+-      brcm,ccode-map. If both properties are specified, then brcm,ccode-map
+-      takes precedence.
++      revisions are zero. If brcm,ccode-map is specified too, then this is
++      only for the countries that aren't in that map.
+     type: boolean
+ 
+   brcm,cal-blob:
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
+index 5cf6d4e2a..51959bef4 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
+@@ -8155,12 +8155,7 @@ static s32 brcmf_translate_country_code(struct brcmf_pub *drvr, char alpha2[2],
+ 	if (!country_codes) {
+ 		if (brmcf_use_iso3166_ccode_fallback(drvr)) {
+ 			brcmf_dbg(TRACE, "No country codes configured for device, using ISO3166 code and 0 rev\n");
+-			memset(ccreq, 0, sizeof(*ccreq));
+-			ccreq->country_abbrev[0] = alpha2[0];
+-			ccreq->country_abbrev[1] = alpha2[1];
+-			ccreq->ccode[0] = alpha2[0];
+-			ccreq->ccode[1] = alpha2[1];
+-			return 0;
++			goto iso3166;
+ 		}
+ 
+ 		brcmf_dbg(TRACE, "No country codes configured for device\n");
+@@ -8179,6 +8174,11 @@ static s32 brcmf_translate_country_code(struct brcmf_pub *drvr, char alpha2[2],
+ 		}
+ 	}
+ 	if (found_index == -1) {
++		if (drvr->settings->trivial_ccode_map) {
++			brcmf_dbg(TRACE, "No country code match found, using ISO3166 code and 0 rev\n");
++			goto iso3166;
++		}
++
+ 		brcmf_dbg(TRACE, "No country code match found\n");
+ 		return -EINVAL;
+ 	}
+@@ -8191,6 +8191,14 @@ static s32 brcmf_translate_country_code(struct brcmf_pub *drvr, char alpha2[2],
+ 	ccreq->country_abbrev[2] = 0;
+ 
+ 	return 0;
++
++iso3166:
++	memset(ccreq, 0, sizeof(*ccreq));
++	ccreq->country_abbrev[0] = alpha2[0];
++	ccreq->country_abbrev[1] = alpha2[1];
++	ccreq->ccode[0] = alpha2[0];
++	ccreq->ccode[1] = alpha2[1];
++	return 0;
+ }
+ 
+ static int
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/of.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/of.c
+index 03efae36a..0c9c43b66 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/of.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/of.c
+@@ -23,14 +23,14 @@ static int brcmf_of_get_country_codes(struct device *dev,
+ 	int count;
+ 	int i;
+ 
++	/* The trivial map is for all countries if there's no explicit map, and
++	 * for those that aren't in it if there is one.
++	 */
++	settings->trivial_ccode_map =
++		of_property_read_bool(np, "brcm,ccode-map-trivial");
++
+ 	count = of_property_count_strings(np, "brcm,ccode-map");
+ 	if (count < 0) {
+-		/* If no explicit country code map is specified, check whether
+-		 * the trivial map should be used.
+-		 */
+-		settings->trivial_ccode_map =
+-			of_property_read_bool(np, "brcm,ccode-map-trivial");
+-
+ 		/* The property is optional, so return success if it doesn't
+ 		 * exist. Otherwise propagate the error code.
+ 		 */
+-- 
+2.53.0
+

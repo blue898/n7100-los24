@@ -1,0 +1,53 @@
+From f35d5484db535855c4cb2d54a206ad1da5b4ddf3 Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 11:38:26 +0100
+Subject: [PATCH 154/154] ARM: dts: exynos4412-midas: the BCM4334's country
+ codes
+
+The driver had no country codes for this chip, so it never passed on the
+country Android sets, and the firmware always followed the ccode=GB of
+the nvram file. In countries that use the 5 GHz channels from 149 up, the
+phone most likely doesn't see networks there.
+
+Add Samsung's table for the chip. It fits the firmware (6.10.58.105):
+the country data in it deletes most revisions of the countries in the
+table, but none that the table asks for, and revision 0 of no country.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../boot/dts/samsung/exynos4412-midas.dtsi    | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/arch/arm/boot/dts/samsung/exynos4412-midas.dtsi b/arch/arm/boot/dts/samsung/exynos4412-midas.dtsi
+index 7ae1ecbe4..deddd57f0 100644
+--- a/arch/arm/boot/dts/samsung/exynos4412-midas.dtsi
++++ b/arch/arm/boot/dts/samsung/exynos4412-midas.dtsi
+@@ -1557,6 +1557,25 @@ brcmf: wifi@1 {
+ 		interrupt-parent = <&gpx2>;
+ 		interrupts = <5 IRQ_TYPE_NONE>;
+ 		interrupt-names = "host-wake";
++		/*
++		 * Samsung's table for the BCM4334 (translate_custom_table in
++		 * bcmdhd's dhd_custom_sec.c): the revisions that are left in
++		 * Samsung's firmware. Of other countries it has revision 0.
++		 */
++		brcm,ccode-map =
++			"AE-AE-1", "AR-AR-1", "AT-AT-1", "AU-AU-2", "BE-BE-1",
++			"BG-BG-1", "BN-BN-1", "CA-CA-2", "CH-CH-1", "CO-CO-4",
++			"CY-CY-1", "CZ-CZ-1", "DE-DE-3", "DK-DK-1", "EE-EE-1",
++			"ES-ES-1", "FI-FI-1", "FR-FR-1", "GB-GB-1", "GL-XZ-11",
++			"GR-GR-1", "HR-HR-1", "HU-HU-1", "ID-ID-1", "IE-IE-1",
++			"IR-XZ-11", "IS-IS-1", "IT-IT-1", "JP-JP-5", "KR-KR-24",
++			"KW-KW-1", "LA-LA-1", "LB-LB-2", "LI-LI-1", "LT-LT-1",
++			"LU-LU-1", "LV-LV-1", "MA-MA-1", "MH-XZ-11", "MT-MT-1",
++			"MX-MX-1", "NL-NL-1", "NO-NO-1", "PL-PL-1", "PS-XZ-11",
++			"PT-PT-1", "PY-PY-1", "RO-RO-1", "RU-RU-13", "SD-XZ-11",
++			"SE-SE-1", "SI-SI-1", "SK-SK-1", "SY-XZ-11", "TL-XZ-11",
++			"TR-TR-7", "TW-TW-2", "UA-UA-8", "US-US-46", "VN-VN-4";
++		brcm,ccode-map-trivial;
+ 	};
+ };
+ 
+-- 
+2.53.0
+
