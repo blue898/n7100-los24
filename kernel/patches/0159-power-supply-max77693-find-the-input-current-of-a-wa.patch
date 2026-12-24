@@ -1,0 +1,404 @@
+From 241d6316af994f80d94588cb9e9918363b503664 Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 09:59:19 +0100
+Subject: [PATCH 159/159] power: supply: max77693: find the input current of a
+ wall charger in steps
+
+With a wall charger the driver sets the whole charging current, 1.8 A on the
+Galaxy Note II, as the input limit in one go. The voltage then sags so much
+that CHGIN isn't valid any more. That bit is all "online" looks at, so the
+fuel gauge reports "discharging" and Android shows no charging at all, though
+the cable detection has recognized the charger.
+
+Samsung's kernels for this chip raise the limit in steps, and lower it when
+the input gets weak. Do the same: start with the 460 mA that work even on a
+PC port, add 100 mA every 50 ms while CHGIN stays valid, and go back when it
+doesn't. After that the CHGIN interrupt tells when the input weakens. If the
+input doesn't come back even with the lowest limit, turn the charger off for
+a moment and start over with a lower goal; if not even that helps, try again
+every minute, without waking the phone up. The interrupt is off with any
+other cable, and when there's nothing left to lower, so that a bad charger
+can't keep the phone awake.
+
+CHGIN can also be invalid while the chip regulates its input and charges: on
+Samsung's kernel this phone does that for much of the time on a PC port. So
+as long as the cable is a source, go by the state of the charger as well.
+
+The limit on PC ports stays as it is.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/power/supply/max77693_charger.c | 270 +++++++++++++++++++++++-
+ 1 file changed, 267 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/power/supply/max77693_charger.c b/drivers/power/supply/max77693_charger.c
+index ab7fa8378..3bf5cce8d 100644
+--- a/drivers/power/supply/max77693_charger.c
++++ b/drivers/power/supply/max77693_charger.c
+@@ -7,8 +7,11 @@
+ 
+ #include <linux/devm-helpers.h>
+ #include <linux/extcon.h>
++#include <linux/interrupt.h>
+ #include <linux/module.h>
++#include <linux/mutex.h>
+ #include <linux/platform_device.h>
++#include <linux/pm_wakeup.h>
+ #include <linux/power_supply.h>
+ #include <linux/regmap.h>
+ #include <linux/mfd/max77693.h>
+@@ -19,6 +22,21 @@
+ static const char *max77693_charger_model		= "MAX77693";
+ static const char *max77693_charger_manufacturer	= "Maxim Integrated";
+ 
++/*
++ * Input current of a wall charger: start with what even a PC port can take and
++ * go up in steps, for as long as the input stays valid.
++ */
++#define INPUT_CURRENT_START				460000	/* uA */
++#define INPUT_CURRENT_STEP				100000	/* uA */
++#define INPUT_START_DELAY				100	/* ms */
++#define INPUT_STEP_DELAY				50	/* ms */
++/* An unplugged cable is reported some 150 ms after the input is gone */
++#define INPUT_IRQ_DELAY					500	/* ms */
++#define INPUT_RESTART_DELAY				200	/* ms */
++#define INPUT_RETRY_DELAY				60000	/* ms */
++/* This many changes of the input count as a sag, even if it's valid now */
++#define INPUT_MAX_EVENTS				4
++
+ struct max77693_charger {
+ 	struct device		*dev;
+ 	struct max77693_dev	*max77693;
+@@ -38,7 +56,26 @@ struct max77693_charger {
+ 		struct extcon_dev *edev;
+ 		struct notifier_block nb;
+ 		struct work_struct work;
++		bool source;		/* the cable supplies power */
+ 	} cable;
++
++	/* Looking for the input current that a wall charger can take */
++	struct {
++		struct delayed_work work;
++		int irq;
++		unsigned long watched;	/* bit 0: the interrupt is enabled */
++		unsigned int min;	/* uA */
++		unsigned int max;	/* uA, 0: not on a wall charger */
++		unsigned int limit;	/* uA, what is set now */
++		unsigned int failed;	/* uA, where the input gave in, or 0 */
++		unsigned int events;	/* interrupts with this limit */
++		bool sagged;
++		bool restarted;
++		bool report;
++	} input;
++
++	/* Serializes the two works */
++	struct mutex lock;
+ };
+ 
+ static int max77693_get_charger_state(struct regmap *regmap, int *val)
+@@ -195,8 +232,9 @@ static int max77693_get_present(struct regmap *regmap, int *val)
+ 	return 0;
+ }
+ 
+-static int max77693_get_online(struct regmap *regmap, int *val)
++static int max77693_get_online(struct max77693_charger *chg, int *val)
+ {
++	struct regmap *regmap = chg->max77693->regmap;
+ 	unsigned int data;
+ 	int ret;
+ 
+@@ -205,6 +243,20 @@ static int max77693_get_online(struct regmap *regmap, int *val)
+ 		return ret;
+ 
+ 	*val = (data & CHG_INT_OK_CHGIN_MASK) ? 1 : 0;
++	if (*val || !READ_ONCE(chg->cable.source))
++		return 0;
++
++	/*
++	 * A source that sags under the load isn't "valid" any more, but the
++	 * charger regulates its input and goes on charging from it.
++	 */
++	ret = regmap_read(regmap, MAX77693_CHG_REG_CHG_DETAILS_01, &data);
++	if (ret < 0)
++		return ret;
++
++	data &= CHG_DETAILS_01_CHG_MASK;
++	data >>= CHG_DETAILS_01_CHG_SHIFT;
++	*val = (data != MAX77693_CHARGING_OFF) ? 1 : 0;
+ 
+ 	return 0;
+ }
+@@ -287,7 +339,7 @@ static int max77693_charger_get_property(struct power_supply *psy,
+ 		ret = max77693_get_present(regmap, &val->intval);
+ 		break;
+ 	case POWER_SUPPLY_PROP_ONLINE:
+-		ret = max77693_get_online(regmap, &val->intval);
++		ret = max77693_get_online(chg, &val->intval);
+ 		break;
+ 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
+ 		ret = max77693_get_input_current_limit(regmap, &val->intval);
+@@ -712,6 +764,165 @@ static int max77693_set_otg(struct max77693_charger *chg, bool enable)
+ 			data);
+ }
+ 
++/* Turns the interrupt about a change of the input on or off */
++static void max77693_watch_input(struct max77693_charger *chg, bool enable)
++{
++	if (chg->input.irq <= 0)
++		return;
++
++	if (enable) {
++		if (!test_and_set_bit(0, &chg->input.watched))
++			enable_irq(chg->input.irq);
++	} else {
++		if (test_and_clear_bit(0, &chg->input.watched))
++			disable_irq_nosync(chg->input.irq);
++	}
++}
++
++static void max77693_queue_input_work(struct max77693_charger *chg,
++				      unsigned int delay_ms)
++{
++	/* Don't fall asleep before the work gets its turn */
++	pm_wakeup_event(chg->max77693->dev, delay_ms + INPUT_START_DELAY);
++	/* A retry for the previous charger may still be waiting */
++	mod_delayed_work(system_freezable_wq, &chg->input.work,
++			 msecs_to_jiffies(delay_ms));
++}
++
++/*
++ * The whole charging current at once makes the voltage of a wall charger sag
++ * so much that the input isn't valid any more. Samsung's drivers for this chip
++ * go up in steps and look at the input after each of them, and so does this
++ * work. When the input fails it goes back until it is valid again and then
++ * one more step, for some margin, and stays there until the next plug.
++ */
++static void max77693_charger_input_work(struct work_struct *work)
++{
++	struct max77693_charger *chg = container_of(to_delayed_work(work),
++						    struct max77693_charger,
++						    input.work);
++	struct regmap *regmap = chg->max77693->regmap;
++	unsigned int next = INPUT_STEP_DELAY;
++	bool valid, steady, settled = false;
++	unsigned int limit, int_ok;
++	u8 details[3];
++	int ret;
++
++	mutex_lock(&chg->lock);
++
++	if (!chg->input.max)
++		goto out;
++
++	ret = regmap_read(regmap, MAX77693_CHG_REG_CHG_INT_OK, &int_ok);
++	if (!ret)
++		ret = regmap_bulk_read(regmap, MAX77693_CHG_REG_CHG_DETAILS_00,
++				       details, ARRAY_SIZE(details));
++	if (ret) {
++		dev_err(chg->dev, "failed to read the input state (%d)\n", ret);
++		goto out;
++	}
++
++	valid = int_ok & CHG_INT_OK_CHGIN_MASK;
++	steady = valid && chg->input.events < INPUT_MAX_EVENTS;
++	limit = chg->input.limit;
++
++	if (!steady) {
++		chg->input.events = 0;
++		chg->input.report = true;
++
++		if (limit > chg->input.min) {
++			if (!chg->input.sagged) {
++				chg->input.failed = limit;
++				chg->input.restarted = false;
++			}
++			chg->input.sagged = true;
++			limit = max(limit - INPUT_CURRENT_STEP, chg->input.min);
++			chg->input.max = limit;
++		} else if (!valid && !chg->input.restarted) {
++			/*
++			 * Nothing left to lower, and still no input: start
++			 * over and stop short of the current that was too
++			 * much, if there was one. That's less each time, until
++			 * not even the lowest one works.
++			 */
++			chg->input.restarted = true;
++			chg->input.sagged = false;
++			if (!chg->input.failed)
++				chg->input.max = chg->fast_charge_current;
++			else if (chg->input.failed >
++				 limit + 2 * INPUT_CURRENT_STEP)
++				chg->input.max = chg->input.failed -
++						 2 * INPUT_CURRENT_STEP;
++			else
++				chg->input.max = limit;
++			max77693_set_charging(chg, false);
++			msleep(INPUT_RESTART_DELAY);
++			max77693_set_charging(chg, true);
++			next = INPUT_START_DELAY;
++		} else {
++			settled = true;
++		}
++	} else if (chg->input.sagged) {
++		chg->input.sagged = false;
++		if (limit > chg->input.min)
++			limit = max(limit - INPUT_CURRENT_STEP, chg->input.min);
++		chg->input.max = limit;
++		settled = true;
++	} else if (limit < chg->input.max) {
++		limit = min(limit + INPUT_CURRENT_STEP, chg->input.max);
++	} else {
++		settled = true;
++	}
++
++	if (limit != chg->input.limit) {
++		ret = max77693_set_input_current_limit(chg, limit);
++		if (ret) {
++			dev_err(chg->dev, "failed to set input current (%d)\n",
++				ret);
++			goto out;
++		}
++		chg->input.limit = limit;
++	}
++
++	if (!settled) {
++		max77693_queue_input_work(chg, next);
++		goto out;
++	}
++
++	if (chg->input.report) {
++		chg->input.report = false;
++		dev_info(chg->dev, "input current: %u mA, input %s (%02x %02x %02x)\n",
++			 limit / 1000, valid ? "valid" : "too weak",
++			 details[0], details[1], details[2]);
++		power_supply_changed(chg->charger);
++	}
++
++	details[1] &= CHG_DETAILS_01_CHG_MASK;
++	if (steady) {
++		max77693_watch_input(chg, true);
++	} else if (!valid && details[1] == MAX77693_CHARGING_OFF) {
++		/* Nothing charges. Try again, but don't wake up for that. */
++		chg->input.restarted = false;
++		chg->input.failed = 0;
++		queue_delayed_work(system_freezable_wq, &chg->input.work,
++				   msecs_to_jiffies(INPUT_RETRY_DELAY));
++	}
++out:
++	mutex_unlock(&chg->lock);
++}
++
++static irqreturn_t max77693_charger_input_irq(int irq, void *data)
++{
++	struct max77693_charger *chg = data;
++
++	/* The input may go up and down: one look at a time */
++	max77693_watch_input(chg, false);
++	chg->input.events++;
++	max77693_queue_input_work(chg, INPUT_IRQ_DELAY);
++
++	return IRQ_HANDLED;
++}
++
+ static void max77693_charger_extcon_work(struct work_struct *work)
+ {
+ 	struct max77693_charger *chg = container_of(work, struct max77693_charger,
+@@ -720,9 +931,15 @@ static void max77693_charger_extcon_work(struct work_struct *work)
+ 	enum power_supply_type type = POWER_SUPPLY_TYPE_MAINS;
+ 	bool set_charging, set_otg;
+ 	unsigned int input_current;
++	unsigned int input_current_max = 0;
+ 	int connector, state;
+ 	int ret;
+ 
++	mutex_lock(&chg->lock);
++
++	max77693_watch_input(chg, false);
++	chg->input.max = 0;
++
+ 	for (connector = EXTCON_USB_HOST; connector <= EXTCON_CHG_USB_PD;
+ 	     connector++) {
+ 		state = extcon_get_state(edev, connector);
+@@ -761,7 +978,9 @@ static void max77693_charger_extcon_work(struct work_struct *work)
+ 	case EXTCON_CHG_USB_ACA:
+ 	case EXTCON_CHG_USB_FAST:
+ 	case EXTCON_CHG_USB_PD:
+-		input_current = chg->fast_charge_current;
++		input_current = min(INPUT_CURRENT_START,
++				    chg->fast_charge_current);
++		input_current_max = chg->fast_charge_current;
+ 		set_charging = true;
+ 		set_otg = false;
+ 
+@@ -802,9 +1021,24 @@ static void max77693_charger_extcon_work(struct work_struct *work)
+ 	if (ret)
+ 		dev_err(chg->dev, "failed to set OTG (%d)\n", ret);
+ 
++	if (input_current_max) {
++		chg->input.min = input_current;
++		chg->input.max = input_current_max;
++		chg->input.limit = input_current;
++		chg->input.failed = 0;
++		chg->input.events = 0;
++		chg->input.sagged = false;
++		chg->input.restarted = false;
++		chg->input.report = true;
++		max77693_queue_input_work(chg, INPUT_START_DELAY);
++	}
++
+ out:
++	WRITE_ONCE(chg->cable.source, set_charging);
+ 	chg->psy_desc.type = type;
+ 	power_supply_changed(chg->charger);
++
++	mutex_unlock(&chg->lock);
+ }
+ 
+ static int max77693_charger_extcon_notifier(struct notifier_block *nb,
+@@ -966,6 +1200,10 @@ static int max77693_charger_probe(struct platform_device *pdev)
+ 	chg->dev = &pdev->dev;
+ 	chg->max77693 = max77693;
+ 
++	ret = devm_mutex_init(&pdev->dev, &chg->lock);
++	if (ret)
++		return ret;
++
+ 	psy_cfg.drv_data = chg;
+ 	psy_cfg.fwnode = dev_fwnode(&pdev->dev);
+ 
+@@ -987,6 +1225,32 @@ static int max77693_charger_probe(struct platform_device *pdev)
+ 
+ 	/* Set up extcon if the USB connector node was found */
+ 	if (!IS_ERR(chg->cable.edev)) {
++		ret = devm_delayed_work_autocancel(&pdev->dev, &chg->input.work,
++						   max77693_charger_input_work);
++		if (ret) {
++			dev_err(&pdev->dev, "failed: initialize input work\n");
++			return ret;
++		}
++
++		/* This interrupt chip counts from its own first interrupt */
++		chg->input.irq = regmap_irq_get_virq(max77693->irq_data_chg,
++						     MAX77693_CHG_IRQ_CHGIN_I -
++						     MAX77693_CHG_IRQ_BYP_I);
++		if (chg->input.irq > 0)
++			ret = devm_request_threaded_irq(&pdev->dev,
++							chg->input.irq, NULL,
++							max77693_charger_input_irq,
++							IRQF_ONESHOT |
++							IRQF_NO_AUTOEN,
++							"max77693-chgin", chg);
++		else
++			ret = chg->input.irq ?: -ENXIO;
++		if (ret) {
++			/* Charging works without it */
++			dev_warn(&pdev->dev, "no input interrupt (%d)\n", ret);
++			chg->input.irq = 0;
++		}
++
+ 		ret = devm_work_autocancel(&pdev->dev, &chg->cable.work,
+ 					   max77693_charger_extcon_work);
+ 		if (ret) {
+-- 
+2.53.0
+
