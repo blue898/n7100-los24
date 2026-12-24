@@ -1,0 +1,45 @@
+From e4fab41dbf7a8862223c3d5faa2eda4ead809c30 Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 00:53:10 +0100
+Subject: [PATCH 161/161] extcon: max77693: don't detect the cable again when
+ the input voltage sags
+
+VIDRM tells that the voltage at the USB connector has dropped. That's what the
+voltage of a wall charger does when the phone takes more than it can supply.
+The cable is still the same, but the driver takes the interrupt for a change of
+the cable, clears its state and reports it anew.
+
+For the charger driver that's a new charger. It forgets the input current that
+it has found and starts looking for it from the beginning, which makes the
+voltage sag again. On a Galaxy Note II that happened four times in 20 minutes
+with a good charger. In a simulation with a charger for 1 A it never ends: the
+driver starts over more than once a second, and the phone can't sleep.
+
+The mask that the driver writes at probe leaves VIDRM off. But the interrupt
+line is shared with the charger, and with each interrupt of the charger, such as
+the one that the input is valid again, a VIDRM from before gets handled, too.
+
+Don't request the interrupt, so it's never handled. Samsung's kernels don't use
+it either. A cable that is really unplugged is reported by CHGTYP and VBVOLT.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/extcon/extcon-max77693.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/extcon/extcon-max77693.c b/drivers/extcon/extcon-max77693.c
+index fb6fe55a3..5b964dcf5 100644
+--- a/drivers/extcon/extcon-max77693.c
++++ b/drivers/extcon/extcon-max77693.c
+@@ -144,7 +144,7 @@ static struct max77693_muic_irq muic_irqs[] = {
+ 	{ MAX77693_MUIC_IRQ_INT2_DCDTMR,	"muic-DCDTMR" },
+ 	{ MAX77693_MUIC_IRQ_INT2_DXOVP,		"muic-DXOVP" },
+ 	{ MAX77693_MUIC_IRQ_INT2_VBVOLT,	"muic-VBVOLT" },
+-	{ MAX77693_MUIC_IRQ_INT2_VIDRM,		"muic-VIDRM" },
++	/* No VIDRM: the voltage of a charger sags, but the cable is the same */
+ 	{ MAX77693_MUIC_IRQ_INT3_EOC,		"muic-EOC" },
+ 	{ MAX77693_MUIC_IRQ_INT3_CGMBC,		"muic-CGMBC" },
+ 	{ MAX77693_MUIC_IRQ_INT3_OVP,		"muic-OVP" },
+-- 
+2.53.0
+
