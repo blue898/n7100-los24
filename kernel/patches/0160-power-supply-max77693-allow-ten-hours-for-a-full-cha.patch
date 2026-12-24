@@ -1,0 +1,35 @@
+From f67581b654396c64466af47fcdf3b9e291fd74ae Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 13:06:04 +0100
+Subject: [PATCH 160/160] power: supply: max77693: allow ten hours for a full
+ charge
+
+The charger's safety timer ends the charging after four hours. That's too
+short for a PC port, where the input limit is 460 mA: the 3100 mAh battery of
+the Galaxy Note II gains about 11 % per hour there, so an empty one doesn't
+even get half full. The fuel gauge keeps reporting "charging" meanwhile, as
+the charger is still supplied.
+
+Samsung's kernel for this phone sets the timer to ten hours. Do the same.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ include/linux/mfd/max77693-private.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/include/linux/mfd/max77693-private.h b/include/linux/mfd/max77693-private.h
+index f9ba91d32..92b789187 100644
+--- a/include/linux/mfd/max77693-private.h
++++ b/include/linux/mfd/max77693-private.h
+@@ -132,7 +132,7 @@ enum max77693_pmic_reg {
+ #define FLASH_INT_OVER_CURRENT	BIT(4)
+ 
+ /* Fast charge timer in hours */
+-#define DEFAULT_FAST_CHARGE_TIMER		4
++#define DEFAULT_FAST_CHARGE_TIMER		10
+ /* microamps */
+ #define DEFAULT_TOP_OFF_THRESHOLD_CURRENT	150000
+ /* minutes */
+-- 
+2.53.0
+
