@@ -27,7 +27,8 @@ either panel is in this fork's [Releases](https://github.com/blue898/n7100-los24
 | Rear camera | preview, photos up to 2304x1296 and video (software H.264 encoder: about 11 fps at 960x720 through CameraX); continuous autofocus and tap-to-focus (kernel patches 0119 and 0120) |
 | Flashlight, camera flash | the flash LED as a torch (quick settings tile, 8 brightness levels); camera apps get it as the torch and as the flash for photos (a continuous light at torch current, no strobe) |
 | Front camera | preview, photos and video up to 1280x720 (16:9, fixed focus), through the FIMC-IS ISP with the stock firmware (kernel patches 0107-0112, Martin Jücker's FIMC-IS fixes); colours are warm under room light (`device/samsung/n7100/camera/README.txt`) |
-| Charging, battery, standby | work, with deep sleep; the fuel gauge measures the voltage only (battery level, no current or charge counter); a PC port is reported as USB (kernel patch 0139) and charges with 460 mA; with a wall charger the input current goes up in steps, as far as the charger can take it, to 1.8 A at most (kernel patch 0159; tested with one charger - without it Android shows no charging with a wall charger) and stays there when its voltage sags (kernel patch 0161; not tested on a phone yet); the charger may take ten hours for a full charge, as with Samsung's kernel (kernel patch 0160; it stopped after four, too early for a PC port); the battery's temperature isn't known to Android (it always says 22 °C), and the battery level isn't updated while the phone sleeps; a cable plugged into the switched-off phone boots Android (no charger UI), a reboot with a cable attached goes straight back to Android (kernel patch 0143) |
+| Charging, battery, standby | work, with deep sleep; the fuel gauge measures the voltage only (battery level, no current or charge counter); a PC port is reported as USB (kernel patch 0139) and charges with 460 mA; with a wall charger the input current goes up in steps, as far as the charger can take it, to 1.8 A at most (kernel patch 0159; tested with one charger - without it Android shows no charging with a wall charger) and stays there when its voltage sags (kernel patch 0161; not tested on a phone yet); the charger may take ten hours for a full charge, as with Samsung's kernel (kernel patch 0160; it stopped after four, too early for a PC port); the battery level isn't updated while the phone sleeps; a cable plugged into the switched-off phone boots Android (no charger UI), a reboot with a cable attached goes straight back to Android (kernel patch 0143) |
+| Battery temperature | measured with the battery's own sensor (kernel patches 0162-0166); before, Android always said 22 °C. The phone stops charging at 60 °C (until 40 °C) and at -5 °C (until 0 °C), as Samsung's kernel does, and charges with half of the current from 45 °C on; it runs from the cable meanwhile. The lock screen says that charging is on hold, and a notification gives the reason and the temperature, in the phone's language (43 languages, English for all others). Android switches the phone off at 68 °C. Tested in a simulation, not on a phone yet |
 | Notification LED | works: notifications (with the screen off, as LineageOS does it) and the battery state, in colour; the LED blinks by itself, also in deep sleep |
 | Vibration | works, with the amplitude Android asks for (kernel patch 0138: at full strength the PWM was a constant level and the motor didn't move) |
 | USB | adb, file transfer (MTP/PTP over FunctionFS) and the USB settings (kernel patch 0106 gives Android its gadget state); the phone stays awake while a computer uses it (kernel patch 0118). A cable wakes the phone, the computer sees it also when the cable is plugged in while it's awake (kernel patches 0155-0157), and the screen comes on (Settings → Display → Wake on plug). After a reboot with the cable in, the computer sees the phone as soon as Android is up (kernel patch 0158) |
@@ -152,8 +153,8 @@ repo init -u https://github.com/LineageOS/android.git -b lineage-24.0 --git-lfs 
 tools/build-android.sh <lineage tree> out
 ```
 
-`tools/build-android.sh` doesn't include the call audio service, the EGL shim and the S6EVR02's boot
-image yet. The zip in Releases is made without building Android: `tools/repack-release.sh` takes the
+`tools/build-android.sh` doesn't include the call audio service, the charging notification, the EGL
+shim and the S6EVR02's boot image yet. The zip in Releases is made without building Android: `tools/repack-release.sh` takes the
 images of the original's release of 2026-11-04 and replaces the kernel with its modules and the
 files listed in `tools/repack/vendor-files.txt`. The system image stays as it is.
 
@@ -175,7 +176,8 @@ the adb key in `device/samsung/n7100/adb_keys` (not in the repository) and stays
 - `device/samsung/n7100/` — the LineageOS device tree, including the HALs written for this port:
   radio (AIDL host for Samsung's libsec-ril), GNSS (around Samsung's legacy GPS HAL and gpsd),
   camera (from AOSP's external camera HAL), power, sensors, lights, vibrator, and the call audio
-  service and the EGL shim. Each has its notes.
+  service, the charging notification and the EGL shim. Each has its notes. The notification's texts
+  are in `charging/app/res/values-*`; corrections by native speakers are welcome.
 - `patches/` — changes to LineageOS repositories (`external/minigbm`, `external/v4l2_codec2`,
   `frameworks/av`, `packages/modules/Connectivity`, `vendor/aospext`); `patches/development/` only
   for development builds.
