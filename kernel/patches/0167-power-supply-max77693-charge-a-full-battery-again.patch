@@ -1,0 +1,217 @@
+From 6fe96822508b68ceabc2a6e91d973195c08a3f80 Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 07:38:35 +0100
+Subject: [PATCH 167/168] power: supply: max77693: charge a full battery again
+
+When the battery is full the charger is done, and it stays that way until the
+cable is unplugged: the chip's own restart threshold is turned off in the Galaxy
+Note II (CHG_CNFG_01 reads 0x34), and the driver doesn't touch it. The phone runs
+from the cable then, but it takes from the battery what the input doesn't supply,
+and it can need more than the 460 mA of a PC port. That's never charged again, so
+the level goes down with the cable plugged in, while the charger says "full".
+
+Samsung's kernel charges again when the voltage has dropped by 50 mV. Do the same,
+once a minute along with the battery's temperature, that's also in suspend. Use the
+open-circuit voltage, the other one drops with each load. With a wall charger the
+input current has to go up in steps again.
+
+Until the cable is unplugged such a battery is as good as full, so go on saying
+that, unless its voltage drops by 100 mV nevertheless.
+
+The check needs the battery's temperature limits in the device tree, without them
+there's no alarm.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/power/supply/max77693_charger.c | 101 +++++++++++++++++++++---
+ 1 file changed, 90 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/power/supply/max77693_charger.c b/drivers/power/supply/max77693_charger.c
+index daec2ae12..37ff815ce 100644
+--- a/drivers/power/supply/max77693_charger.c
++++ b/drivers/power/supply/max77693_charger.c
+@@ -45,6 +45,12 @@ static const char *max77693_charger_manufacturer	= "Maxim Integrated";
+ #define TEMP_INTERVAL					60	/* s */
+ #define TEMP_WAKE_TIME					1000	/* ms */
+ 
++/* A full battery is charged again when its voltage is this much lower */
++#define TOP_UP_DROP					50000	/* uV */
++#define TOP_UP_DELAY					200	/* ms */
++/* It isn't full any more when it's this much lower nevertheless */
++#define FULL_DROP					100000	/* uV */
++
+ enum max77693_temp_state {
+ 	TEMP_GOOD,
+ 	TEMP_WARM,	/* charge with half of the current */
+@@ -102,6 +108,8 @@ struct max77693_charger {
+ 		bool failed;		/* no temperature the last time */
+ 	} temp;
+ 
++	bool topping_up;		/* it has been full with this cable */
++
+ 	/* Serializes the works */
+ 	struct mutex lock;
+ };
+@@ -377,6 +385,10 @@ static int max77693_charger_get_property(struct power_supply *psy,
+ 			val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
+ 		else
+ 			ret = max77693_get_charger_state(regmap, &val->intval);
++		/* As good as full, also while the charger is off for a moment */
++		if (!ret && READ_ONCE(chg->topping_up) &&
++		    val->intval != POWER_SUPPLY_STATUS_NOT_CHARGING)
++			val->intval = POWER_SUPPLY_STATUS_FULL;
+ 		break;
+ 	case POWER_SUPPLY_PROP_CHARGE_TYPE:
+ 		ret = max77693_get_charge_type(regmap, &val->intval);
+@@ -983,6 +995,22 @@ static void max77693_start_input_search(struct max77693_charger *chg)
+ 	max77693_queue_input_work(chg, INPUT_START_DELAY);
+ }
+ 
++/* A wall charger: find the input current again before the load comes back */
++static int max77693_restart_input_search(struct max77693_charger *chg)
++{
++	int ret;
++
++	if (!chg->input.max)
++		return 0;
++
++	max77693_watch_input(chg, false);
++	ret = max77693_set_input_current_limit(chg, chg->input.min);
++	if (!ret)
++		max77693_start_input_search(chg);
++
++	return ret;
++}
++
+ static irqreturn_t max77693_charger_input_irq(int irq, void *data)
+ {
+ 	struct max77693_charger *chg = data;
+@@ -995,7 +1023,8 @@ static irqreturn_t max77693_charger_input_irq(int irq, void *data)
+ 	return IRQ_HANDLED;
+ }
+ 
+-static int max77693_get_battery_temp(int *temp)
++static int max77693_get_battery_property(enum power_supply_property psp,
++					 int *value)
+ {
+ 	union power_supply_propval val;
+ 	struct power_supply *battery;
+@@ -1005,12 +1034,12 @@ static int max77693_get_battery_temp(int *temp)
+ 	if (!battery)
+ 		return -ENODEV;
+ 
+-	ret = power_supply_get_property(battery, POWER_SUPPLY_PROP_TEMP, &val);
++	ret = power_supply_get_property(battery, psp, &val);
+ 	power_supply_put(battery);
+ 	if (ret)
+ 		return ret;
+ 
+-	*temp = val.intval;
++	*value = val.intval;
+ 	return 0;
+ }
+ 
+@@ -1048,7 +1077,7 @@ static bool max77693_update_temp_state(struct max77693_charger *chg)
+ 	enum max77693_temp_state state;
+ 	int temp, ret;
+ 
+-	ret = max77693_get_battery_temp(&temp);
++	ret = max77693_get_battery_property(POWER_SUPPLY_PROP_TEMP, &temp);
+ 	if (ret) {
+ 		/*
+ 		 * Early in the boot the sensor isn't there yet. If it's broken,
+@@ -1085,6 +1114,59 @@ static int max77693_apply_charge_current(struct max77693_charger *chg)
+ 	return max77693_set_fast_charge_current(chg, uamp);
+ }
+ 
++/*
++ * The chip can charge a full battery again by itself when its voltage has
++ * dropped, but that's turned off in the Galaxy Note II: Samsung's kernel does
++ * it, at 50 mV. The phone can need more than a PC port supplies and takes the
++ * rest from the battery, so a cable that stays plugged in has to make up for
++ * that. The open-circuit voltage doesn't follow the load.
++ */
++static void max77693_charger_top_up(struct max77693_charger *chg)
++{
++	struct regmap *regmap = chg->max77693->regmap;
++	int status, uvolt, ret;
++
++	if (max77693_charging_paused(chg)) {
++		WRITE_ONCE(chg->topping_up, false);
++		return;
++	}
++
++	ret = max77693_get_charger_state(regmap, &status);
++	if (ret || (status != POWER_SUPPLY_STATUS_FULL && !chg->topping_up))
++		return;
++
++	ret = max77693_get_battery_property(POWER_SUPPLY_PROP_VOLTAGE_OCV,
++					    &uvolt);
++	if (ret)
++		return;
++
++	if (status != POWER_SUPPLY_STATUS_FULL) {
++		if (uvolt < (int)chg->constant_volt - FULL_DROP) {
++			WRITE_ONCE(chg->topping_up, false);
++			power_supply_changed(chg->charger);
++		}
++		return;
++	}
++
++	if (uvolt >= (int)chg->constant_volt - TOP_UP_DROP)
++		return;
++
++	dev_info(chg->dev, "full battery at %d mV: charging again\n",
++		 uvolt / 1000);
++	WRITE_ONCE(chg->topping_up, true);
++
++	/* The buck goes on supplying the system */
++	ret = regmap_clear_bits(regmap, MAX77693_CHG_REG_CHG_CNFG_00,
++				CHG_CNFG_00_CHG_MASK);
++	if (!ret) {
++		msleep(TOP_UP_DELAY);
++		ret = max77693_restart_input_search(chg);
++		ret = max77693_set_charging(chg, true) ?: ret;
++	}
++	if (ret)
++		dev_err(chg->dev, "failed to charge again (%d)\n", ret);
++}
++
+ static void max77693_charger_temp_work(struct work_struct *work)
+ {
+ 	struct max77693_charger *chg = container_of(work, struct max77693_charger,
+@@ -1104,13 +1186,8 @@ static void max77693_charger_temp_work(struct work_struct *work)
+ 
+ 	ret = max77693_apply_charge_current(chg);
+ 
+-	/* A wall charger: find the input current again with the new load */
+-	if (!ret && was_paused && !paused && chg->input.max) {
+-		max77693_watch_input(chg, false);
+-		ret = max77693_set_input_current_limit(chg, chg->input.min);
+-		if (!ret)
+-			max77693_start_input_search(chg);
+-	}
++	if (!ret && was_paused && !paused)
++		ret = max77693_restart_input_search(chg);
+ 
+ 	if (paused != was_paused)
+ 		ret = max77693_set_charging(chg, true) ?: ret;
+@@ -1119,6 +1196,7 @@ static void max77693_charger_temp_work(struct work_struct *work)
+ 
+ 	power_supply_changed(chg->charger);
+ again:
++	max77693_charger_top_up(chg);
+ 	alarm_start_timer(&chg->temp.alarm, ktime_set(TEMP_INTERVAL, 0), true);
+ out:
+ 	mutex_unlock(&chg->lock);
+@@ -1163,6 +1241,7 @@ static void max77693_charger_extcon_work(struct work_struct *work)
+ 
+ 	max77693_watch_input(chg, false);
+ 	chg->input.max = 0;
++	WRITE_ONCE(chg->topping_up, false);
+ 
+ 	for (connector = EXTCON_USB_HOST; connector <= EXTCON_CHG_USB_PD;
+ 	     connector++) {
+-- 
+2.53.0
+

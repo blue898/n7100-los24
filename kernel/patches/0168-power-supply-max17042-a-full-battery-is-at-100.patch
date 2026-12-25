@@ -1,0 +1,63 @@
+From 628de13e4145c6b9f72a1760849559023e5ae0f5 Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 07:38:35 +0100
+Subject: [PATCH 168/168] power: supply: max17042: a full battery is at 100 %
+
+Without current sensing the level is what the voltage says, and that goes down a
+bit when the charger is done: on the Galaxy Note II from 4.33 V to 4.31 V within
+half an hour, which reads 99 % and later 98 %. It looks as if the phone didn't
+charge up to 100 % or stopped doing it.
+
+Say 100 % as long as the charger says that the battery is full, as Samsung's kernel
+does. Below 95 % it isn't, whatever the charger says.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/power/supply/max17042_battery.c | 17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/power/supply/max17042_battery.c b/drivers/power/supply/max17042_battery.c
+index 4885ef7db..a4662b644 100644
+--- a/drivers/power/supply/max17042_battery.c
++++ b/drivers/power/supply/max17042_battery.c
+@@ -55,6 +55,8 @@
+ #define MAX17042_VMAX_TOLERANCE		50 /* 50 mV */
+ 
+ #define MAX17042_CRITICAL_SOC		0x03
++/* A full battery settles at a voltage that reads some per cent lower */
++#define MAX17042_SETTLED_SOC		95
+ 
+ #define MAX17042_CURRENT_LSB		1562500ll /* 1.5625µV/Rsense */
+ #define MAX17042_CAPACITY_LSB		5000000ll /* 5.0µVH/Rsense */
+@@ -350,7 +352,7 @@ static int max17042_get_property(struct power_supply *psy,
+ {
+ 	struct max17042_chip *chip = power_supply_get_drvdata(psy);
+ 	struct regmap *map = chip->regmap;
+-	int ret;
++	int ret, status;
+ 	u32 data;
+ 	u64 data64;
+ 
+@@ -440,6 +442,19 @@ static int max17042_get_property(struct power_supply *psy,
+ 
+ 		/* uncalibrated gauges (no custom model) read slightly above 100 % */
+ 		val->intval = min(data >> 8, 100U);
++
++		/*
++		 * Without current sensing that's what the voltage says, and it
++		 * goes down once the charger is done.
++		 */
++		if (!chip->enable_current_sense &&
++		    val->intval >= MAX17042_SETTLED_SOC) {
++			ret = max17042_get_status(chip, &status);
++			if (ret < 0)
++				return ret;
++			if (status == POWER_SUPPLY_STATUS_FULL)
++				val->intval = 100;
++		}
+ 		break;
+ 	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
+ 		ret = regmap_read(map, MAX17042_DesignCap, &data);
+-- 
+2.53.0
+
