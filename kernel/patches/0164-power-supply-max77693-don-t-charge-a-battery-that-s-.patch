@@ -1,0 +1,466 @@
+From d9bb863914c2acb803db0004ea54745dcf988379 Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 07:08:57 +0100
+Subject: [PATCH 164/166] power: supply: max77693: don't charge a battery
+ that's too cold or too hot
+
+The charger watches its own temperature, but not the battery's: it charges in
+the frost and in the sun just the same. Lithium plates out on the anode of a
+battery that gets charged below the freezing point, which damages it for good,
+and a hot one ages fast and may swell or catch fire.
+
+Follow the limits of the simple-battery node, if it has them, with the
+temperature that the chip's fuel gauge reports:
+ - operating-range-celsius: no charging at these temperatures and beyond. It
+   goes on when the battery is within alert-celsius again (5 degrees below the
+   upper value, so that it doesn't start and stop all the time).
+ - from the upper value of alert-celsius on: half of the charging current.
+
+While charging is paused the buck converter stays on. The phone runs from the
+cable and the battery doesn't get empty. Status and health say what's going on.
+
+Check when a cable gets plugged in and every minute then. That's an alarm which
+wakes the phone, because the battery warms up in suspend, too.
+
+Without a temperature, for example early in the boot, charge as before, but
+leave a pause as it is.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/power/supply/max77693_charger.c | 294 ++++++++++++++++++++++--
+ 1 file changed, 276 insertions(+), 18 deletions(-)
+
+diff --git a/drivers/power/supply/max77693_charger.c b/drivers/power/supply/max77693_charger.c
+index 3bf5cce8d..daec2ae12 100644
+--- a/drivers/power/supply/max77693_charger.c
++++ b/drivers/power/supply/max77693_charger.c
+@@ -5,6 +5,7 @@
+ // Copyright (C) 2014 Samsung Electronics
+ // Krzysztof Kozlowski <krzk@kernel.org>
+ 
++#include <linux/alarmtimer.h>
+ #include <linux/devm-helpers.h>
+ #include <linux/extcon.h>
+ #include <linux/interrupt.h>
+@@ -37,6 +38,20 @@ static const char *max77693_charger_manufacturer	= "Maxim Integrated";
+ /* This many changes of the input count as a sag, even if it's valid now */
+ #define INPUT_MAX_EVENTS				4
+ 
++/* The chip's own fuel gauge, it has a driver of its own */
++#define FUEL_GAUGE_NAME					"max170xx_battery"
++/* Back to normal charging when it's this much cooler than the alert */
++#define TEMP_HYSTERESIS					50	/* 0.1 degrees C */
++#define TEMP_INTERVAL					60	/* s */
++#define TEMP_WAKE_TIME					1000	/* ms */
++
++enum max77693_temp_state {
++	TEMP_GOOD,
++	TEMP_WARM,	/* charge with half of the current */
++	TEMP_HOT,	/* don't charge */
++	TEMP_COLD,	/* don't charge */
++};
++
+ struct max77693_charger {
+ 	struct device		*dev;
+ 	struct max77693_dev	*max77693;
+@@ -74,10 +89,30 @@ struct max77693_charger {
+ 		bool report;
+ 	} input;
+ 
+-	/* Serializes the two works */
++	/* Charging only while the battery is neither too cold nor too hot */
++	struct {
++		struct work_struct work;
++		struct alarm alarm;
++		bool enabled;		/* the battery has limits */
++		int min;		/* all in 0.1 degrees C */
++		int max;
++		int alert_min;
++		int alert_max;
++		enum max77693_temp_state state;
++		bool failed;		/* no temperature the last time */
++	} temp;
++
++	/* Serializes the works */
+ 	struct mutex lock;
+ };
+ 
++static bool max77693_charging_paused(struct max77693_charger *chg)
++{
++	enum max77693_temp_state state = READ_ONCE(chg->temp.state);
++
++	return state == TEMP_HOT || state == TEMP_COLD;
++}
++
+ static int max77693_get_charger_state(struct regmap *regmap, int *val)
+ {
+ 	int ret;
+@@ -170,6 +205,9 @@ static int max77693_get_charge_type(struct regmap *regmap, int *val)
+  *  - POWER_SUPPLY_HEALTH_SAFETY_TIMER_EXPIRE
+  *  - POWER_SUPPLY_HEALTH_UNKNOWN
+  *  - POWER_SUPPLY_HEALTH_UNSPEC_FAILURE
++ * And while charging is paused because of the battery's temperature:
++ *  - POWER_SUPPLY_HEALTH_COLD
++ *  - POWER_SUPPLY_HEALTH_OVERHEAT
+  */
+ static int max77693_get_battery_health(struct regmap *regmap, int *val)
+ {
+@@ -246,6 +284,12 @@ static int max77693_get_online(struct max77693_charger *chg, int *val)
+ 	if (*val || !READ_ONCE(chg->cable.source))
+ 		return 0;
+ 
++	/* While charging is paused the test below says nothing */
++	if (max77693_charging_paused(chg)) {
++		*val = 1;
++		return 0;
++	}
++
+ 	/*
+ 	 * A source that sags under the load isn't "valid" any more, but the
+ 	 * charger regulates its input and goes on charging from it.
+@@ -323,17 +367,28 @@ static int max77693_charger_get_property(struct power_supply *psy,
+ {
+ 	struct max77693_charger *chg = power_supply_get_drvdata(psy);
+ 	struct regmap *regmap = chg->max77693->regmap;
++	enum max77693_temp_state state;
+ 	int ret = 0;
+ 
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_STATUS:
+-		ret = max77693_get_charger_state(regmap, &val->intval);
++		/* The chip only knows that it's "off", as without a cable */
++		if (max77693_charging_paused(chg))
++			val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
++		else
++			ret = max77693_get_charger_state(regmap, &val->intval);
+ 		break;
+ 	case POWER_SUPPLY_PROP_CHARGE_TYPE:
+ 		ret = max77693_get_charge_type(regmap, &val->intval);
+ 		break;
+ 	case POWER_SUPPLY_PROP_HEALTH:
+-		ret = max77693_get_battery_health(regmap, &val->intval);
++		state = READ_ONCE(chg->temp.state);
++		if (state == TEMP_COLD)
++			val->intval = POWER_SUPPLY_HEALTH_COLD;
++		else if (state == TEMP_HOT)
++			val->intval = POWER_SUPPLY_HEALTH_OVERHEAT;
++		else
++			ret = max77693_get_battery_health(regmap, &val->intval);
+ 		break;
+ 	case POWER_SUPPLY_PROP_PRESENT:
+ 		ret = max77693_get_present(regmap, &val->intval);
+@@ -735,7 +790,10 @@ static int max77693_set_charging(struct max77693_charger *chg, bool enable)
+ {
+ 	unsigned int data;
+ 
+-	if (enable)
++	/* Paused: the buck goes on supplying the system from the input */
++	if (enable && max77693_charging_paused(chg))
++		data = CHG_CNFG_00_BUCK_MASK;
++	else if (enable)
+ 		data = CHG_CNFG_00_CHG_MASK | CHG_CNFG_00_BUCK_MASK;
+ 	else
+ 		data = ~(CHG_CNFG_00_CHG_MASK | CHG_CNFG_00_BUCK_MASK);
+@@ -810,7 +868,8 @@ static void max77693_charger_input_work(struct work_struct *work)
+ 
+ 	mutex_lock(&chg->lock);
+ 
+-	if (!chg->input.max)
++	/* Without charging there's no load to find anything out with */
++	if (!chg->input.max || max77693_charging_paused(chg))
+ 		goto out;
+ 
+ 	ret = regmap_read(regmap, MAX77693_CHG_REG_CHG_INT_OK, &int_ok);
+@@ -911,6 +970,19 @@ static void max77693_charger_input_work(struct work_struct *work)
+ 	mutex_unlock(&chg->lock);
+ }
+ 
++/* The input current limit has to be at input.min already */
++static void max77693_start_input_search(struct max77693_charger *chg)
++{
++	chg->input.max = chg->fast_charge_current;
++	chg->input.limit = chg->input.min;
++	chg->input.failed = 0;
++	chg->input.events = 0;
++	chg->input.sagged = false;
++	chg->input.restarted = false;
++	chg->input.report = true;
++	max77693_queue_input_work(chg, INPUT_START_DELAY);
++}
++
+ static irqreturn_t max77693_charger_input_irq(int irq, void *data)
+ {
+ 	struct max77693_charger *chg = data;
+@@ -923,6 +995,158 @@ static irqreturn_t max77693_charger_input_irq(int irq, void *data)
+ 	return IRQ_HANDLED;
+ }
+ 
++static int max77693_get_battery_temp(int *temp)
++{
++	union power_supply_propval val;
++	struct power_supply *battery;
++	int ret;
++
++	battery = power_supply_get_by_name(FUEL_GAUGE_NAME);
++	if (!battery)
++		return -ENODEV;
++
++	ret = power_supply_get_property(battery, POWER_SUPPLY_PROP_TEMP, &val);
++	power_supply_put(battery);
++	if (ret)
++		return ret;
++
++	*temp = val.intval;
++	return 0;
++}
++
++static enum max77693_temp_state
++max77693_next_temp_state(struct max77693_charger *chg, int temp)
++{
++	enum max77693_temp_state state = chg->temp.state;
++	bool cooled = temp <= chg->temp.alert_max - TEMP_HYSTERESIS;
++
++	/* It has to get well inside of the limits before charging goes on */
++	if (state == TEMP_COLD && temp < chg->temp.alert_min)
++		return TEMP_COLD;
++	if (state == TEMP_HOT && !cooled)
++		return TEMP_HOT;
++
++	if (temp <= chg->temp.min)
++		return TEMP_COLD;
++	if (temp >= chg->temp.max)
++		return TEMP_HOT;
++	if (temp >= chg->temp.alert_max || (state == TEMP_WARM && !cooled))
++		return TEMP_WARM;
++
++	return TEMP_GOOD;
++}
++
++/* Returns true if something has changed */
++static bool max77693_update_temp_state(struct max77693_charger *chg)
++{
++	static const char * const what[] = {
++		[TEMP_GOOD] = "normal charging",
++		[TEMP_WARM] = "slower charging",
++		[TEMP_HOT] = "too hot, charging paused",
++		[TEMP_COLD] = "too cold, charging paused",
++	};
++	enum max77693_temp_state state;
++	int temp, ret;
++
++	ret = max77693_get_battery_temp(&temp);
++	if (ret) {
++		/*
++		 * Early in the boot the sensor isn't there yet. If it's broken,
++		 * the phone has to charge nevertheless; but nothing that has
++		 * been paused goes on without a reason.
++		 */
++		if (chg->temp.failed)
++			dev_warn_once(chg->dev, "no battery temperature (%d)\n",
++				      ret);
++		chg->temp.failed = true;
++		return false;
++	}
++	chg->temp.failed = false;
++
++	state = max77693_next_temp_state(chg, temp);
++	if (state == chg->temp.state)
++		return false;
++
++	dev_info(chg->dev, "battery at %s%d.%d degrees C: %s\n",
++		 temp < 0 ? "-" : "", abs(temp) / 10, abs(temp) % 10,
++		 what[state]);
++	WRITE_ONCE(chg->temp.state, state);
++
++	return true;
++}
++
++static int max77693_apply_charge_current(struct max77693_charger *chg)
++{
++	unsigned int uamp = chg->fast_charge_current;
++
++	if (chg->temp.state == TEMP_WARM)
++		uamp /= 2;
++
++	return max77693_set_fast_charge_current(chg, uamp);
++}
++
++static void max77693_charger_temp_work(struct work_struct *work)
++{
++	struct max77693_charger *chg = container_of(work, struct max77693_charger,
++						    temp.work);
++	bool was_paused, paused;
++	int ret = 0;
++
++	mutex_lock(&chg->lock);
++
++	if (!chg->cable.source)
++		goto out;
++
++	was_paused = max77693_charging_paused(chg);
++	if (!max77693_update_temp_state(chg))
++		goto again;
++	paused = max77693_charging_paused(chg);
++
++	ret = max77693_apply_charge_current(chg);
++
++	/* A wall charger: find the input current again with the new load */
++	if (!ret && was_paused && !paused && chg->input.max) {
++		max77693_watch_input(chg, false);
++		ret = max77693_set_input_current_limit(chg, chg->input.min);
++		if (!ret)
++			max77693_start_input_search(chg);
++	}
++
++	if (paused != was_paused)
++		ret = max77693_set_charging(chg, true) ?: ret;
++	if (ret)
++		dev_err(chg->dev, "failed to change the charging (%d)\n", ret);
++
++	power_supply_changed(chg->charger);
++again:
++	alarm_start_timer(&chg->temp.alarm, ktime_set(TEMP_INTERVAL, 0), true);
++out:
++	mutex_unlock(&chg->lock);
++}
++
++/* An alarm and not a timer: the battery gets hot in suspend as well */
++static void max77693_charger_temp_alarm(struct alarm *alarm, ktime_t now)
++{
++	struct max77693_charger *chg = container_of(alarm, struct max77693_charger,
++						    temp.alarm);
++
++	pm_wakeup_event(chg->max77693->dev, TEMP_WAKE_TIME);
++	queue_work(system_freezable_wq, &chg->temp.work);
++}
++
++static void max77693_charger_stop_temp(void *data)
++{
++	struct max77693_charger *chg = data;
++
++	/* No source: the work doesn't start the alarm again */
++	mutex_lock(&chg->lock);
++	WRITE_ONCE(chg->cable.source, false);
++	mutex_unlock(&chg->lock);
++
++	alarm_cancel(&chg->temp.alarm);
++	cancel_work_sync(&chg->temp.work);
++}
++
+ static void max77693_charger_extcon_work(struct work_struct *work)
+ {
+ 	struct max77693_charger *chg = container_of(work, struct max77693_charger,
+@@ -931,7 +1155,7 @@ static void max77693_charger_extcon_work(struct work_struct *work)
+ 	enum power_supply_type type = POWER_SUPPLY_TYPE_MAINS;
+ 	bool set_charging, set_otg;
+ 	unsigned int input_current;
+-	unsigned int input_current_max = 0;
++	bool search_input = false;
+ 	int connector, state;
+ 	int ret;
+ 
+@@ -980,7 +1204,7 @@ static void max77693_charger_extcon_work(struct work_struct *work)
+ 	case EXTCON_CHG_USB_PD:
+ 		input_current = min(INPUT_CURRENT_START,
+ 				    chg->fast_charge_current);
+-		input_current_max = chg->fast_charge_current;
++		search_input = true;
+ 		set_charging = true;
+ 		set_otg = false;
+ 
+@@ -1011,6 +1235,20 @@ static void max77693_charger_extcon_work(struct work_struct *work)
+ 		goto out;
+ 	}
+ 
++	if (chg->temp.enabled) {
++		if (set_charging) {
++			max77693_update_temp_state(chg);
++		} else {
++			WRITE_ONCE(chg->temp.state, TEMP_GOOD);
++			chg->temp.failed = false;
++			alarm_cancel(&chg->temp.alarm);
++		}
++		ret = max77693_apply_charge_current(chg);
++		if (ret)
++			dev_err(chg->dev, "failed to set charge current (%d)\n",
++				ret);
++	}
++
+ 	ret = max77693_set_charging(chg, set_charging);
+ 	if (ret) {
+ 		dev_err(chg->dev, "failed to set charging (%d)\n", ret);
+@@ -1021,19 +1259,15 @@ static void max77693_charger_extcon_work(struct work_struct *work)
+ 	if (ret)
+ 		dev_err(chg->dev, "failed to set OTG (%d)\n", ret);
+ 
+-	if (input_current_max) {
++	if (search_input) {
+ 		chg->input.min = input_current;
+-		chg->input.max = input_current_max;
+-		chg->input.limit = input_current;
+-		chg->input.failed = 0;
+-		chg->input.events = 0;
+-		chg->input.sagged = false;
+-		chg->input.restarted = false;
+-		chg->input.report = true;
+-		max77693_queue_input_work(chg, INPUT_START_DELAY);
++		max77693_start_input_search(chg);
+ 	}
+ 
+ out:
++	if (set_charging && chg->temp.enabled)
++		alarm_start_timer(&chg->temp.alarm,
++				  ktime_set(TEMP_INTERVAL, 0), true);
+ 	WRITE_ONCE(chg->cable.source, set_charging);
+ 	chg->psy_desc.type = type;
+ 	power_supply_changed(chg->charger);
+@@ -1167,13 +1401,29 @@ static int max77693_dt_init(struct device *dev, struct max77693_charger *chg)
+ 		chg->charge_input_threshold_volt =
+ 			DEFAULT_CHARGER_INPUT_THRESHOLD_VOLT;
+ 
+-	if (power_supply_get_battery_info(chg->charger, &battery_info) ||
+-			!battery_info->constant_charge_current_max_ua)
++	if (power_supply_get_battery_info(chg->charger, &battery_info)) {
++		chg->fast_charge_current = DEFAULT_FAST_CHARGE_CURRENT;
++		return 0;
++	}
++
++	if (!battery_info->constant_charge_current_max_ua)
+ 		chg->fast_charge_current = DEFAULT_FAST_CHARGE_CURRENT;
+ 	else
+ 		chg->fast_charge_current =
+ 			battery_info->constant_charge_current_max_ua;
+ 
++	/* operating-range-celsius and alert-celsius of the battery */
++	if (battery_info->temp_min > INT_MIN &&
++	    battery_info->temp_max < INT_MAX &&
++	    battery_info->temp_alert_min > INT_MIN &&
++	    battery_info->temp_alert_max < INT_MAX) {
++		chg->temp.min = battery_info->temp_min * 10;
++		chg->temp.max = battery_info->temp_max * 10;
++		chg->temp.alert_min = battery_info->temp_alert_min * 10;
++		chg->temp.alert_max = battery_info->temp_alert_max * 10;
++		chg->temp.enabled = true;
++	}
++
+ 	return 0;
+ }
+ #else /* CONFIG_OF */
+@@ -1251,6 +1501,14 @@ static int max77693_charger_probe(struct platform_device *pdev)
+ 			chg->input.irq = 0;
+ 		}
+ 
++		INIT_WORK(&chg->temp.work, max77693_charger_temp_work);
++		alarm_init(&chg->temp.alarm, ALARM_BOOTTIME,
++			   max77693_charger_temp_alarm);
++		ret = devm_add_action_or_reset(&pdev->dev,
++					       max77693_charger_stop_temp, chg);
++		if (ret)
++			return ret;
++
+ 		ret = devm_work_autocancel(&pdev->dev, &chg->cable.work,
+ 					   max77693_charger_extcon_work);
+ 		if (ret) {
+-- 
+2.53.0
+

@@ -1,0 +1,169 @@
+From a82b9f496ea4db13ef30e492ced64cdcfd988644 Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 07:08:57 +0100
+Subject: [PATCH 163/166] power: supply: max17042: take the temperature from a
+ thermal zone
+
+The fuel gauge measures the battery's temperature with a thermistor on its own
+input. On the Exynos 4412 "Midas" phones the battery's thermistor is on an ADC
+of the SoC instead, and nothing writes to the gauge's TEMP register. It keeps
+its reset value, so the battery has always had 22.0 degrees: Android can't tell
+that it's hot, and doesn't switch the phone off when it's dangerous.
+
+Let the device tree name the thermal zone that has the battery's temperature.
+Such a thermistor is noisy, a Note II's readings are spread over 2 degrees in
+half a minute, so take the average of a few without the extremes.
+
+Without a reading (the sensor's driver not loaded yet, a broken sensor) report
+that there's no data and no temperature that is made up.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../bindings/power/supply/maxim,max17042.yaml |  7 +++
+ drivers/power/supply/max17042_battery.c       | 57 +++++++++++++++++++
+ 2 files changed, 64 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/power/supply/maxim,max17042.yaml b/Documentation/devicetree/bindings/power/supply/maxim,max17042.yaml
+index 2d9bad1c6..d39cabdf6 100644
+--- a/Documentation/devicetree/bindings/power/supply/maxim,max17042.yaml
++++ b/Documentation/devicetree/bindings/power/supply/maxim,max17042.yaml
+@@ -67,6 +67,13 @@ properties:
+       Voltage threshold to report battery as over voltage (in mV).
+       Default is not to report over-voltage events.
+ 
++  maxim,thermal-zone:
++    $ref: /schemas/types.yaml#/definitions/string
++    description:
++      Name of the thermal zone that has the battery's temperature, for boards
++      with the battery's thermistor on another ADC than the fuel gauge's.
++      Default is to report the temperature the fuel gauge measures.
++
+ required:
+   - compatible
+   - reg
+diff --git a/drivers/power/supply/max17042_battery.c b/drivers/power/supply/max17042_battery.c
+index e1c5bb3fb..e71f3b820 100644
+--- a/drivers/power/supply/max17042_battery.c
++++ b/drivers/power/supply/max17042_battery.c
+@@ -22,6 +22,7 @@
+ #include <linux/power/max17042_battery.h>
+ #include <linux/of.h>
+ #include <linux/regmap.h>
++#include <linux/thermal.h>
+ 
+ /* Status register bits */
+ #define STATUS_POR_BIT         (1 << 1)
+@@ -62,6 +63,9 @@
+ #define MAX17042_RESISTANCE_LSB		1 / 4096 /* Ω */
+ #define MAX17042_TEMPERATURE_LSB	1 / 256 /* °C */
+ 
++/* Readings of an external temperature sensor for one value */
++#define MAX17042_TEMP_SAMPLES		8
++
+ #define MAX17055_DQACC_DIV		32
+ #define MAX17055_DPACC_FACTOR		44138
+ #define MAX17055_DPACC_VCHG_FACTOR	51200
+@@ -77,6 +81,7 @@ struct max17042_chip {
+ 	struct device *dev;
+ 	struct regmap *regmap;
+ 	struct power_supply *battery;
++	struct power_supply_desc psy_desc;	/* only with temp_zone */
+ 	enum max170xx_chip_type chip_type;
+ 	struct max17042_config_data *config_data;
+ 	struct delayed_work work;
+@@ -93,6 +98,7 @@ struct max17042_chip {
+ 	int    vmax;	/* in millivolts */
+ 	int    temp_min;	/* in tenths of degree Celsius */
+ 	int    temp_max;	/* in tenths of degree Celsius */
++	const char *temp_zone;	/* thermal zone with the battery's sensor */
+ };
+ 
+ static enum power_supply_property max17042_battery_props[] = {
+@@ -131,12 +137,49 @@ static enum power_supply_property max17042_battery_props[] = {
+ };
+ #define MAX17042_CURRENT_SENSE_PROPS	9
+ 
++/*
++ * A thermistor on an ADC is noisy: leave out the lowest and the highest of a few
++ * readings and take the average of the others.
++ *
++ * Without a reading the error is always -ENODATA. The temperature is missing from
++ * the uevent then, any other error would suppress the whole event.
++ */
++static int max17042_get_zone_temperature(struct max17042_chip *chip, int *temp)
++{
++	struct thermal_zone_device *tz;
++	int low = INT_MAX, high = INT_MIN;
++	int sum = 0;
++	int i, val;
++
++	/* The sensor's driver may be a module that isn't loaded yet */
++	tz = thermal_zone_get_zone_by_name(chip->temp_zone);
++	if (IS_ERR(tz))
++		return -ENODATA;
++
++	for (i = 0; i < MAX17042_TEMP_SAMPLES; i++) {
++		if (thermal_zone_get_temp(tz, &val))
++			return -ENODATA;
++
++		low = min(low, val);
++		high = max(high, val);
++		sum += val;
++	}
++	sum -= low + high;
++
++	/* millidegrees to tenths of a degree */
++	*temp = DIV_ROUND_CLOSEST(sum, (MAX17042_TEMP_SAMPLES - 2) * 100);
++	return 0;
++}
++
+ static int max17042_get_temperature(struct max17042_chip *chip, int *temp)
+ {
+ 	int ret;
+ 	u32 data;
+ 	struct regmap *map = chip->regmap;
+ 
++	if (chip->temp_zone)
++		return max17042_get_zone_temperature(chip, temp);
++
+ 	ret = regmap_read(map, MAX17042_TEMP, &data);
+ 	if (ret < 0)
+ 		return ret;
+@@ -254,6 +297,10 @@ static int max17042_get_battery_health(struct max17042_chip *chip, int *health)
+ 	}
+ 
+ 	ret = max17042_get_temperature(chip, &temp);
++	if (ret == -ENODATA) {
++		*health = POWER_SUPPLY_HEALTH_GOOD;
++		goto out;
++	}
+ 	if (ret < 0)
+ 		goto health_error;
+ 
+@@ -1254,6 +1301,9 @@ static int max17042_parse_dt(struct max17042_chip *chip)
+ 	else
+ 		chip->vmax = prop;
+ 
++	/* No thermistor on the gauge's own input */
++	of_property_read_string(np, "maxim,thermal-zone", &chip->temp_zone);
++
+ 	return 0;
+ }
+ #endif
+@@ -1503,6 +1553,13 @@ static int max17042_probe(struct i2c_client *client, struct device *dev, int irq
+ 	if (!chip->enable_current_sense)
+ 		max17042_desc = &max17042_no_current_sense_psy_desc;
+ 
++	/* The temperature already has a thermal zone, no need for another one */
++	if (chip->temp_zone) {
++		chip->psy_desc = *max17042_desc;
++		chip->psy_desc.no_thermal = true;
++		max17042_desc = &chip->psy_desc;
++	}
++
+ 	if (chip->r_sns == 0)
+ 		chip->r_sns = MAX17042_DEFAULT_SNS_RESISTOR;
+ 
+-- 
+2.53.0
+

@@ -1,0 +1,115 @@
+From 43f79cb00d1ef0271118f2ae10d60ad19f60b88c Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 07:08:57 +0100
+Subject: [PATCH 165/166] power: supply: max17042: show when the charger
+ doesn't charge
+
+Without current sensing the driver says "charging" whenever there's an external
+supply that isn't "full". Pass on "not charging" as well: the charger pauses
+when the battery is too cold or too hot, and stops when its timer expires.
+
+When it's the temperature, report the charger's health value, which stays until
+charging goes on, and not one that is derived from the current temperature.
+
+Android's health service reads another file, charging_state, which mainline
+doesn't have. With "long life" there the lock screen says that charging is on
+hold to protect the battery, in the user's language.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/power/supply/max17042_battery.c | 51 ++++++++++++++++++++++++-
+ 1 file changed, 49 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/power/supply/max17042_battery.c b/drivers/power/supply/max17042_battery.c
+index e71f3b820..4885ef7db 100644
+--- a/drivers/power/supply/max17042_battery.c
++++ b/drivers/power/supply/max17042_battery.c
+@@ -215,8 +215,9 @@ static int max17042_get_status(struct max17042_chip *chip, int *status)
+ 
+ 		ret = power_supply_get_property_from_supplier(chip->battery,
+ 				POWER_SUPPLY_PROP_STATUS, &val);
+-		if (ret == 0 && val.intval == POWER_SUPPLY_STATUS_FULL)
+-			*status = POWER_SUPPLY_STATUS_FULL;
++		if (ret == 0 && (val.intval == POWER_SUPPLY_STATUS_FULL ||
++				 val.intval == POWER_SUPPLY_STATUS_NOT_CHARGING))
++			*status = val.intval;
+ 		else
+ 			*status = POWER_SUPPLY_STATUS_CHARGING;
+ 		return 0;
+@@ -263,6 +264,22 @@ static int max17042_get_status(struct max17042_chip *chip, int *status)
+ 	return 0;
+ }
+ 
++/* Has the charger stopped because of the battery's temperature? */
++static bool max17042_charging_paused(struct max17042_chip *chip, int *health)
++{
++	union power_supply_propval val;
++
++	if (power_supply_get_property_from_supplier(chip->battery,
++						    POWER_SUPPLY_PROP_HEALTH,
++						    &val))
++		return false;
++
++	*health = val.intval;
++
++	return val.intval == POWER_SUPPLY_HEALTH_COLD ||
++	       val.intval == POWER_SUPPLY_HEALTH_OVERHEAT;
++}
++
+ static int max17042_get_battery_health(struct max17042_chip *chip, int *health)
+ {
+ 	int temp, vavg, vbatt, ret;
+@@ -296,6 +313,10 @@ static int max17042_get_battery_health(struct max17042_chip *chip, int *health)
+ 		goto out;
+ 	}
+ 
++	/* The charger goes on only when the battery is well within its limits */
++	if (max17042_charging_paused(chip, health))
++		goto out;
++
+ 	ret = max17042_get_temperature(chip, &temp);
+ 	if (ret == -ENODATA) {
+ 		*health = POWER_SUPPLY_HEALTH_GOOD;
+@@ -1499,6 +1520,31 @@ static const struct power_supply_desc max17042_no_current_sense_psy_desc = {
+ 			  MAX17042_CURRENT_SENSE_PROPS,
+ };
+ 
++/*
++ * For Android's health service (BatteryChargingState): "long life" makes the lock
++ * screen say that charging is on hold to protect the battery. There are values for
++ * "too cold" (2) and "too hot" (3) as well, but nothing in Android shows them.
++ */
++static ssize_t charging_state_show(struct device *dev,
++				   struct device_attribute *attr, char *buf)
++{
++	struct max17042_chip *chip = power_supply_get_drvdata(dev_get_drvdata(dev));
++	int health;
++
++	if (!READ_ONCE(chip->init_complete))
++		return -EAGAIN;
++
++	return sysfs_emit(buf, "%d\n",
++			  max17042_charging_paused(chip, &health) ? 4 : 1);
++}
++static DEVICE_ATTR_RO(charging_state);
++
++static struct attribute *max17042_battery_attrs[] = {
++	&dev_attr_charging_state.attr,
++	NULL
++};
++ATTRIBUTE_GROUPS(max17042_battery);
++
+ static int max17042_probe(struct i2c_client *client, struct device *dev, int irq,
+ 			  enum max170xx_chip_type chip_type)
+ {
+@@ -1547,6 +1593,7 @@ static int max17042_probe(struct i2c_client *client, struct device *dev, int irq
+ 	dev_set_drvdata(dev, chip);
+ 	psy_cfg.drv_data = chip;
+ 	psy_cfg.fwnode = dev_fwnode(dev);
++	psy_cfg.attr_grp = max17042_battery_groups;
+ 
+ 	/* When current is not measured, the properties based on it should be
+ 	 * invisible. */
+-- 
+2.53.0
+

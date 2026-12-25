@@ -1,0 +1,68 @@
+From 357c1ab90bbb98f6b4dc0db2e0d553f85f13d39f Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 07:08:55 +0100
+Subject: [PATCH 162/166] iio: adc: exynos: don't start a conversion while
+ suspended
+
+In suspend the ADC has neither clock nor power. A read that comes in after the
+driver's suspend callback, or before its resume callback, writes to registers
+that don't answer and waits for an interrupt that doesn't come.
+
+On a Galaxy Note II the battery's thermistor is on this ADC, and the battery's
+temperature is wanted at any time, also by the uevents that power supplies send
+around suspend. Return -EBUSY instead.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/iio/adc/exynos_adc.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/drivers/iio/adc/exynos_adc.c b/drivers/iio/adc/exynos_adc.c
+index c1a0061b1..0860139e1 100644
+--- a/drivers/iio/adc/exynos_adc.c
++++ b/drivers/iio/adc/exynos_adc.c
+@@ -120,6 +120,7 @@ struct exynos_adc {
+ 	 * current conversion result.
+ 	 */
+ 	struct mutex		lock;
++	bool			suspended;	/* no clock, no power */
+ };
+ 
+ struct exynos_adc_data {
+@@ -457,6 +458,11 @@ static int exynos_read_raw(struct iio_dev *indio_dev,
+ 	}
+ 
+ 	mutex_lock(&info->lock);
++	if (info->suspended) {
++		mutex_unlock(&info->lock);
++		return -EBUSY;
++	}
++
+ 	reinit_completion(&info->completion);
+ 
+ 	/* Select the channel to be used and Trigger conversion */
+@@ -673,6 +679,10 @@ static int exynos_adc_suspend(struct device *dev)
+ 	struct iio_dev *indio_dev = dev_get_drvdata(dev);
+ 	struct exynos_adc *info = iio_priv(indio_dev);
+ 
++	mutex_lock(&info->lock);
++	info->suspended = true;
++	mutex_unlock(&info->lock);
++
+ 	if (info->data->exit_hw)
+ 		info->data->exit_hw(info);
+ 	exynos_adc_disable_clk(info);
+@@ -698,6 +708,10 @@ static int exynos_adc_resume(struct device *dev)
+ 	if (info->data->init_hw)
+ 		info->data->init_hw(info);
+ 
++	mutex_lock(&info->lock);
++	info->suspended = false;
++	mutex_unlock(&info->lock);
++
+ 	return 0;
+ }
+ 
+-- 
+2.53.0
+

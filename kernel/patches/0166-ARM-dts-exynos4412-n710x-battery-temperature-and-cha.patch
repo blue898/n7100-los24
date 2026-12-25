@@ -1,0 +1,89 @@
+From 2ad8c1c7d5ed24e801090b52fd439d79c6f00db7 Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 07:08:57 +0100
+Subject: [PATCH 166/166] ARM: dts: exynos4412-n710x: battery temperature and
+ charging limits
+
+Name the thermal zone of the battery's thermistor for the fuel gauge, and set
+the temperatures at which the charger stops. They are those of Samsung's kernel
+for the N7100, except for the slower charging from 45 degrees on.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../boot/dts/samsung/exynos4412-midas.dtsi    |  5 +++--
+ .../boot/dts/samsung/exynos4412-n710x.dtsi    | 21 +++++++++++++++++++
+ 2 files changed, 24 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm/boot/dts/samsung/exynos4412-midas.dtsi b/arch/arm/boot/dts/samsung/exynos4412-midas.dtsi
+index deddd57f0..2b13ee761 100644
+--- a/arch/arm/boot/dts/samsung/exynos4412-midas.dtsi
++++ b/arch/arm/boot/dts/samsung/exynos4412-midas.dtsi
+@@ -259,7 +259,7 @@ i2c_max77693_fuel: i2c-10 {
+ 		#address-cells = <1>;
+ 		#size-cells = <0>;
+ 
+-		fuel-gauge@36 {
++		max77693_fuel_gauge: fuel-gauge@36 {
+ 			compatible = "maxim,max17047";
+ 			interrupt-parent = <&gpx2>;
+ 			interrupts = <3 IRQ_TYPE_LEVEL_LOW>;
+@@ -405,8 +405,9 @@ thermistor-ap {
+ 		io-channels = <&adc 1>;  /* AP temperature */
+ 	};
+ 
+-	thermistor-battery {
++	thermistor_battery: thermistor-battery {
+ 		compatible = "murata,ncp15wb473";
++		#thermal-sensor-cells = <0>;
+ 		pullup-uv = <1800000>;	 /* VCC_1.8V_AP */
+ 		pullup-ohm = <100000>;	 /* 100K */
+ 		pulldown-ohm = <100000>; /* 100K */
+diff --git a/arch/arm/boot/dts/samsung/exynos4412-n710x.dtsi b/arch/arm/boot/dts/samsung/exynos4412-n710x.dtsi
+index b92256e44..10aa36855 100644
+--- a/arch/arm/boot/dts/samsung/exynos4412-n710x.dtsi
++++ b/arch/arm/boot/dts/samsung/exynos4412-n710x.dtsi
+@@ -60,6 +60,12 @@ cam_vdda_reg: voltage-regulator-10 {
+ 		enable-active-high;
+ 	};
+ 
++	thermal-zones {
++		battery-thermal {
++			thermal-sensors = <&thermistor_battery>;
++		};
++	};
++
+ 	/* Intel/Infineon XMM6262 3G modem on HSIC0 (Samsung modem_if, board-m0-modems.c) */
+ 	modem {
+ 		compatible = "samsung,n7100-modem-xmm6262";
+@@ -81,6 +87,15 @@ modem {
+ 	};
+ };
+ 
++/*
++ * Samsung's kernel for the Note II stops charging at 60 degrees, until it's 40,
++ * and at -5, until it's 0. Half of the current from 45 on is an addition.
++ */
++&battery {
++	operating-range-celsius = <(-5) 60>;
++	alert-celsius = <0 45>;
++};
++
+ &buck9_reg {
+ 	maxim,ena-gpios = <&gpm1 0 GPIO_ACTIVE_HIGH>;
+ };
+@@ -227,6 +242,12 @@ &ldo25_reg {
+ 	regulator-max-microvolt = <3000000>;
+ };
+ 
++&max77693_fuel_gauge {
++	maxim,thermal-zone = "battery-thermal";
++	maxim,cold-temp = <(-50)>;
++	maxim,over-heat-temp = <600>;
++};
++
+ &max77693_pmic {
+ 	/* a cable wakes the phone, as with Samsung's kernel */
+ 	wakeup-source;
+-- 
+2.53.0
+
