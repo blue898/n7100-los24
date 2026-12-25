@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Зарядка</string>
+    <string name="paused">Зарядка приостановлена</string>
+    <string name="cold">Батарея слишком холодная. Зарядка возобновится автоматически, когда она согреется.</string>
+    <string name="hot">Батарея слишком горячая. Зарядка возобновится автоматически, когда она остынет.</string>
+</resources>

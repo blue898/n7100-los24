@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">充电</string>
+    <string name="paused">充电已暂停</string>
+    <string name="cold">电池温度过低。回暖后会自动继续充电。</string>
+    <string name="hot">电池温度过高。降温后会自动继续充电。</string>
+</resources>

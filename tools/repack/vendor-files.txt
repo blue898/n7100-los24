@@ -1,7 +1,7 @@
 # What tools/repack-release.sh writes into the release's vendor image, next to the kernel modules.
 # <path> <replace|new> <mode> <group> <SELinux type> <source>
 # source: payload (a binary from the payload directory), release:<path> (a file of the release's
-# vendor image under another name), overlay (built by the script), or a file of this tree.
+# vendor image under another name), overlay or app (built by the script), or a file of this tree.
 
 # radio HAL: ICCID, SMSC format, mobile data, call audio. libril shares its C++ runtime, which
 # the vibrator HAL uses as well.
@@ -36,3 +36,9 @@ overlay/WifiResN7100.apk                        new     0644 0    vendor_overlay
 # Wi-Fi scans with the screen off
 bin/n7100-firstboot.sh                          new     0755 2000 n7100_audio_exec           device/samsung/n7100/firstboot/n7100-firstboot.sh
 etc/init/n7100-firstboot.rc                     new     0644 0    vendor_configs_file        device/samsung/n7100/firstboot/n7100-firstboot.rc
+
+# a notification that the battery is too cold or too hot to be charged (kernel patches 0162-0166)
+bin/n7100-charging                              new     0755 2000 vendor_file                payload
+bin/n7100-charging.sh                           new     0755 2000 n7100_audio_exec           device/samsung/n7100/charging/n7100-charging.sh
+etc/init/n7100-charging.rc                      new     0644 0    vendor_configs_file        device/samsung/n7100/charging/n7100-charging.rc
+app/ChargingN7100/ChargingN7100.apk             new     0644 0    vendor_app_file            app

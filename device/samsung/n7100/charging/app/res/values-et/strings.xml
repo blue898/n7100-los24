@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Laadimine</string>
+    <string name="paused">Laadimine on peatatud</string>
+    <string name="cold">Aku on liiga külm. Laadimine jätkub automaatselt, kui aku on soojenenud.</string>
+    <string name="hot">Aku on liiga kuum. Laadimine jätkub automaatselt, kui aku on jahtunud.</string>
+</resources>

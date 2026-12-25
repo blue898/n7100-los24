@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">การชาร์จ</string>
+    <string name="paused">หยุดชาร์จชั่วคราว</string>
+    <string name="cold">แบตเตอรี่เย็นเกินไป การชาร์จจะดำเนินต่อโดยอัตโนมัติเมื่อแบตเตอรี่อุ่นขึ้น</string>
+    <string name="hot">แบตเตอรี่ร้อนเกินไป การชาร์จจะดำเนินต่อโดยอัตโนมัติเมื่อแบตเตอรี่เย็นลง</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lading</string>
+    <string name="paused">Ladingen er satt på pause</string>
+    <string name="cold">Batteriet er for kaldt. Ladingen fortsetter automatisk når det er blitt varmere.</string>
+    <string name="hot">Batteriet er for varmt. Ladingen fortsetter automatisk når det er avkjølt.</string>
+</resources>

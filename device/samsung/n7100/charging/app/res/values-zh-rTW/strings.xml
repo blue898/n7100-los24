@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">充電</string>
+    <string name="paused">已暫停充電</string>
+    <string name="cold">電池溫度過低。回溫後會自動繼續充電。</string>
+    <string name="hot">電池溫度過高。降溫後會自動繼續充電。</string>
+</resources>

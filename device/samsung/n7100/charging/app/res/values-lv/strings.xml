@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Uzlāde</string>
+    <string name="paused">Uzlāde apturēta</string>
+    <string name="cold">Akumulators ir pārāk auksts. Uzlāde automātiski turpināsies, kad tas būs sasilis.</string>
+    <string name="hot">Akumulators ir pārāk karsts. Uzlāde automātiski turpināsies, kad tas būs atdzisis.</string>
+</resources>

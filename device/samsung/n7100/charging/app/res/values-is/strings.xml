@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hleðsla</string>
+    <string name="paused">Hlé gert á hleðslu</string>
+    <string name="cold">Rafhlaðan er of köld. Hleðsla heldur sjálfkrafa áfram þegar hún hefur hitnað.</string>
+    <string name="hot">Rafhlaðan er of heit. Hleðsla heldur sjálfkrafa áfram þegar hún hefur kólnað.</string>
+</resources>

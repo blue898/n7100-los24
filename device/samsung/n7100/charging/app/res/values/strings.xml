@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- channel and app name; the title gets the temperature behind it: "Charging paused (-6°C)" -->
+    <string name="app_name">Charging</string>
+    <string name="paused">Charging paused</string>
+    <string name="cold">The battery is too cold. Charging will continue by itself once it has warmed up.</string>
+    <string name="hot">The battery is too hot. Charging will continue by itself once it has cooled down.</string>
+</resources>

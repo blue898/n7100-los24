@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">شارژ</string>
+    <string name="paused">شارژ موقتاً متوقف شد</string>
+    <string name="cold">باتری خیلی سرد است. وقتی گرم شود، شارژ خودکار ادامه می‌یابد.</string>
+    <string name="hot">باتری خیلی داغ است. وقتی خنک شود، شارژ خودکار ادامه می‌یابد.</string>
+</resources>

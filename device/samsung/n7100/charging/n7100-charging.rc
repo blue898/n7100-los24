@@ -1,0 +1,11 @@
+# The notification that the battery is too cold or too hot to be charged (see
+# /vendor/bin/n7100-charging.sh). In the userdebug "su" domain like n7100-voice: settings and
+# broadcasts need the system's binder services.
+service vendor.n7100-charging /vendor/bin/n7100-charging.sh
+    user root
+    group root system
+    seclabel u:r:su:s0
+    disabled
+
+on property:sys.boot_completed=1
+    start vendor.n7100-charging

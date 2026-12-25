@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Φόρτιση</string>
+    <string name="paused">Η φόρτιση τέθηκε σε παύση</string>
+    <string name="cold">Η μπαταρία είναι πολύ κρύα. Η φόρτιση θα συνεχιστεί αυτόματα μόλις ζεσταθεί.</string>
+    <string name="hot">Η μπαταρία είναι πολύ ζεστή. Η φόρτιση θα συνεχιστεί αυτόματα μόλις κρυώσει.</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Încărcare</string>
+    <string name="paused">Încărcare întreruptă</string>
+    <string name="cold">Bateria este prea rece. Încărcarea se va relua automat după ce se încălzește.</string>
+    <string name="hot">Bateria este prea fierbinte. Încărcarea se va relua automat după ce se răcește.</string>
+</resources>

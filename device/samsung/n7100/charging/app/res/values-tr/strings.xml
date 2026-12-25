@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Şarj</string>
+    <string name="paused">Şarj duraklatıldı</string>
+    <string name="cold">Pil çok soğuk. Isındığında şarj otomatik olarak devam edecek.</string>
+    <string name="hot">Pil çok sıcak. Soğuduğunda şarj otomatik olarak devam edecek.</string>
+</resources>

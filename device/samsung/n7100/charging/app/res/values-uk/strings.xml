@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Заряджання</string>
+    <string name="paused">Заряджання призупинено</string>
+    <string name="cold">Акумулятор надто холодний. Заряджання відновиться автоматично, коли він зігріється.</string>
+    <string name="hot">Акумулятор надто гарячий. Заряджання відновиться автоматично, коли він охолоне.</string>
+</resources>

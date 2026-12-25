@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nabíjení</string>
+    <string name="paused">Nabíjení pozastaveno</string>
+    <string name="cold">Baterie je příliš studená. Nabíjení se samo obnoví, až se zahřeje.</string>
+    <string name="hot">Baterie je příliš horká. Nabíjení se samo obnoví, až vychladne.</string>
+</resources>

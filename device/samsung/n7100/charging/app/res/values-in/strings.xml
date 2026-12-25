@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pengisian daya</string>
+    <string name="paused">Pengisian daya dijeda</string>
+    <string name="cold">Baterai terlalu dingin. Pengisian daya akan dilanjutkan otomatis setelah baterai menghangat.</string>
+    <string name="hot">Baterai terlalu panas. Pengisian daya akan dilanjutkan otomatis setelah baterai mendingin.</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">चार्जिंग</string>
+    <string name="paused">चार्जिंग रुकी हुई है</string>
+    <string name="cold">बैटरी बहुत ठंडी है. गर्म होने पर चार्जिंग अपने-आप फिर से शुरू हो जाएगी.</string>
+    <string name="hot">बैटरी बहुत गर्म है. ठंडी होने पर चार्जिंग अपने-आप फिर से शुरू हो जाएगी.</string>
+</resources>

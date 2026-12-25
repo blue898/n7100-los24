@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Polnjenje</string>
+    <string name="paused">Polnjenje je začasno ustavljeno</string>
+    <string name="cold">Baterija je prehladna. Polnjenje se bo samodejno nadaljevalo, ko se ogreje.</string>
+    <string name="hot">Baterija je prevroča. Polnjenje se bo samodejno nadaljevalo, ko se ohladi.</string>
+</resources>

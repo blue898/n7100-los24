@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ładowanie</string>
+    <string name="paused">Ładowanie wstrzymane</string>
+    <string name="cold">Bateria jest za zimna. Ładowanie ruszy samo, gdy się ogrzeje.</string>
+    <string name="hot">Bateria jest za gorąca. Ładowanie ruszy samo, gdy ostygnie.</string>
+</resources>

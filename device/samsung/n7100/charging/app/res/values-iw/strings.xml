@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">טעינה</string>
+    <string name="paused">הטעינה הושהתה</string>
+    <string name="cold">הסוללה קרה מדי. הטעינה תתחדש אוטומטית כשהיא תתחמם.</string>
+    <string name="hot">הסוללה חמה מדי. הטעינה תתחדש אוטומטית כשהיא תתקרר.</string>
+</resources>

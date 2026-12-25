@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Carga</string>
+    <string name="paused">Carga en pausa</string>
+    <string name="cold">La batería está demasiado fría. La carga se reanudará automáticamente cuando suba su temperatura.</string>
+    <string name="hot">La batería está demasiado caliente. La carga se reanudará automáticamente cuando se enfríe.</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Laden</string>
+    <string name="paused">Laden pausiert</string>
+    <string name="cold">Der Akku ist zu kalt. Das Laden wird automatisch fortgesetzt, sobald er sich erwärmt hat.</string>
+    <string name="hot">Der Akku ist zu heiß. Das Laden wird automatisch fortgesetzt, sobald er abgekühlt ist.</string>
+</resources>

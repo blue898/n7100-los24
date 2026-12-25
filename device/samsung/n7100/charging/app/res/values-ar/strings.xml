@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">الشحن</string>
+    <string name="paused">الشحن متوقف مؤقتًا</string>
+    <string name="cold">البطارية باردة جدًا. سيُستأنف الشحن تلقائيًا عندما تدفأ.</string>
+    <string name="hot">البطارية ساخنة جدًا. سيُستأنف الشحن تلقائيًا عندما تبرد.</string>
+</resources>

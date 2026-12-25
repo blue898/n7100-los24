@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Зарадка</string>
+    <string name="paused">Зарадка прыпынена</string>
+    <string name="cold">Акумулятар занадта халодны. Зарадка адновіцца аўтаматычна, калі ён сагрэецца.</string>
+    <string name="hot">Акумулятар занадта гарачы. Зарадка адновіцца аўтаматычна, калі ён астыне.</string>
+</resources>

@@ -11,12 +11,13 @@
 #   payload dir  the binaries that are built outside of this script, flat; they have to match
 #                tools/repack/payload.sha1
 # environment:
-#   BUILD_TOOLS  Android SDK build-tools (aapt2, zipalign, apksigner)
+#   BUILD_TOOLS  Android SDK build-tools (aapt2, d8, zipalign, apksigner)
 #   TESTKEY      directory with AOSP's testkey.pk8 and testkey.x509.pem: the release's overlays
-#                are signed with it (it is public, build/make/target/product/security)
+#                and our app are signed with it (it is public, build/make/target/product/security)
 #   PREBUILT     output of tools/build-kernel.sh (default: device/samsung/n7100/prebuilt)
 #   STOP=vendor  stop when the vendor image is done and checked: no boot images, no zip
-# needs: e2fsprogs >= 1.47, kmod, mkbootimg, dtc, llvm-readelf, unzip, zip, java; 8 GB in TMPDIR
+# needs: e2fsprogs >= 1.47, kmod, mkbootimg, dtc, llvm-readelf, unzip, zip, a JDK (javac 17 or later);
+#        8 GB in TMPDIR
 set -Eeuo pipefail
 trap 'echo "repack: stopped at line $LINENO" >&2' ERR
 export LC_ALL=C PATH=$PATH:/usr/sbin:/sbin
@@ -100,12 +101,17 @@ norm "$M" > "$T/dep/release.txt"
 cmp -s "$T/dep/ours.txt" "$T/dep/release.txt" || die "the release's modules.dep/alias/softdep don't fit our modules"
 rm -rf "$T/dep"
 
-step "overlay"
+step "overlays and app"
 if [ "${STOP:-}" != vendor ]; then
     : "${BUILD_TOOLS:?}" "${TESTKEY:?}"
     gunzip < "$T/zip/system.img.gz" > "$T/system.img"
     check_image system "$T/system.img"
     debugfs -R "dump /system/framework/framework-res.apk $T/framework-res.apk" "$T/system.img" 2> /dev/null
+    debugfs -R "dump /system/framework/framework.jar $T/framework.jar" "$T/system.img" 2> /dev/null
+    debugfs -R "dump /system/apex/com.android.i18n.apex $T/i18n.apex" "$T/system.img" 2> /dev/null
+    unzip -q -o "$T/i18n.apex" apex_payload.img -d "$T"
+    debugfs -R "dump /javalib/core-icu4j.jar $T/core-icu4j.jar" "$T/apex_payload.img" 2> /dev/null
+    rm "$T/i18n.apex" "$T/apex_payload.img"
     rm "$T/system.img"
     SDK=37
     signer() { "$BUILD_TOOLS/apksigner" verify --print-certs "$1" 2> /dev/null | grep -m1 'SHA-256'; }
@@ -114,21 +120,43 @@ if [ "${STOP:-}" != vendor ]; then
         "$BUILD_TOOLS/aapt2" dump resources "$1" | sed -E '/^ *(type|Package|Binary)/d; s/^ *resource 0x[0-9a-f]+ /\n/' |
             awk -v RS= '{ gsub(/\n */, " "); print }' | sort
     }
+    link_apk() { # <directory with the manifest and res> [<aapt2 options>...]
+        local O=$1; shift
+        rm -f "$T/res.zip" "$T/unsigned.apk"
+        "$BUILD_TOOLS/aapt2" compile --dir "$O/res" -o "$T/res.zip"
+        "$BUILD_TOOLS/aapt2" link -o "$T/unsigned.apk" --manifest "$O/AndroidManifest.xml" -I "$T/framework-res.apk" \
+            --min-sdk-version $SDK --target-sdk-version $SDK --version-code $SDK --version-name 17 \
+            --preferred-density xhdpi "$@" "$T/res.zip"
+    }
+    sign_apk() { # <name>
+        local signed
+        "$BUILD_TOOLS/zipalign" -p 4 "$T/unsigned.apk" "$T/$1.apk"
+        "$BUILD_TOOLS/apksigner" sign --key "$TESTKEY/testkey.pk8" --cert "$TESTKEY/testkey.x509.pem" \
+            --v4-signing-enabled false "$T/$1.apk" 2> /dev/null
+        signed=$(signer "$T/old/overlay/SetupWizardN7100.apk")
+        [ -n "$signed" ] && [ "$(signer "$T/$1.apk")" = "$signed" ] ||
+            die "$1: not signed with the key of the release"
+    }
+    # An app without an SDK: stubs/ has the few classes of Android it uses. What they promise is
+    # checked against the framework of the release, by name and by type.
+    build_app() { # <name> <directory>
+        local n=$1 O=$2 J=$T/app
+        mkdir -p "$J/gen" "$J/stubs" "$J/classes" "$J/dex"
+        link_apk "$O" --java "$J/gen"
+        javac -nowarn --release 17 -d "$J/stubs" $(find "$O/stubs" -name '*.java')
+        javac -nowarn --release 17 -cp "$J/stubs" -d "$J/classes" $(find "$O/src" "$J/gen" -name '*.java')
+        "$BUILD_TOOLS/d8" --release --min-api 35 --classpath "$J/stubs" --output "$J/dex" $(find "$J/classes" -name '*.class')
+        "$RP/check-api.sh" "$BUILD_TOOLS/dexdump" "$J/dex/classes.dex" "$T"/framework.jar "$T"/core-icu4j.jar ||
+            die "$n: uses something this Android doesn't have"
+        (cd "$J/dex" && zip -q -X "$T/unsigned.apk" classes.dex)
+        sign_apk "$n"
+    }
     # <overlay> <resource>...: what may differ from the release's overlay, or all that is in an
     # overlay the release doesn't have
     build_overlay() {
-        local n=$1 O=$DT/overlay/$1 old=$T/old/overlay/$1.apk signed; shift
-        rm -f "$T/res.zip"
-        "$BUILD_TOOLS/aapt2" compile --dir "$O/res" -o "$T/res.zip"
-        "$BUILD_TOOLS/aapt2" link -o "$T/overlay.apk" --manifest "$O/AndroidManifest.xml" -I "$T/framework-res.apk" \
-            --min-sdk-version $SDK --target-sdk-version $SDK --version-code $SDK --version-name 17 \
-            --preferred-density xhdpi "$T/res.zip"
-        "$BUILD_TOOLS/zipalign" -p 4 "$T/overlay.apk" "$T/$n.apk"
-        "$BUILD_TOOLS/apksigner" sign --key "$TESTKEY/testkey.pk8" --cert "$TESTKEY/testkey.x509.pem" \
-            --v4-signing-enabled false "$T/$n.apk" 2> /dev/null
-        signed=$(signer "$T/old/overlay/SetupWizardN7100.apk")
-        [ -n "$signed" ] && [ "$(signer "$T/$n.apk")" = "$signed" ] ||
-            die "$n: not signed with the key of the release"
+        local n=$1 O=$DT/overlay/$1 old=$T/old/overlay/$1.apk; shift
+        link_apk "$O"
+        sign_apk "$n"
         values "$T/$n.apk" > "$T/$n.new"
         if [ -e "$old" ]; then
             values "$old" > "$T/$n.old"
@@ -143,6 +171,7 @@ if [ "${STOP:-}" != vendor ]; then
     build_overlay LineageSdkN7100 integer/config_deviceHardwareKeys integer/config_deviceHardwareWakeKeys
     build_overlay FrameworksResN7100 bool/config_avoidGfxAccel bool/config_unplugTurnsOnScreen
     build_overlay WifiResN7100 bool/config_wifiSwPnoEnabled
+    build_app ChargingN7100 "$DT/charging/app"
 fi
 
 step "vendor image"
@@ -152,7 +181,7 @@ while read -r path how mode group label from; do
     case "$from" in
         payload) f=$PAY/${path##*/} ;;
         release:*) f=$T/old/${from#*:} ;;
-        overlay) f=$T/${path##*/}; [ "${STOP:-}" = vendor ] && continue ;;
+        overlay|app) f=$T/${path##*/}; [ "${STOP:-}" = vendor ] && continue ;;
         *) f=$R/$from ;;
     esac
     [ -s "$f" ] || die "$path: $f missing"
@@ -164,6 +193,27 @@ for m in "$P"/modules/*.ko; do
     echo "lib/modules/${m##*/} replace 0644 0 vendor_file"
 done >> "$T/files"
 ! grep -lr $'\r' "$T"/stage/bin/*.sh "$T"/stage/etc || die "CRLF line ends"
+
+# directories the release doesn't have, with the label that Android's file_contexts have for them
+while read -r path _ _ _ label; do echo "${path%/*} $label"; done < "$T/files" | sort -u | while read -r dir label; do
+    [ ! -d "$T/old/$dir" ] || continue
+    case "$dir" in app|app/*) echo "$dir vendor_app_file" ;; *) die "$dir: a new directory, with which label?" ;; esac
+    [ "$label" = vendor_app_file ] || die "$dir: $label"
+done > "$T/dirs"
+# app/Name needs app first
+awk '{ n = split($1, d, "/"); p = ""; for (i = 1; i <= n; i++) { p = p (i > 1 ? "/" : "") d[i]; if (!(p in s)) { s[p]; print p, $2 } } }' \
+    "$T/dirs" | while read -r dir label; do
+    [ -d "$T/old/$dir" ] || echo "$dir $label"
+done > "$T/newdirs"
+while read -r dir label; do
+    printf 'u:object_r:%s:s0\0' "$label" > "$T/label/$label"
+    echo "mkdir /$dir"
+    echo "set_inode_field /$dir mode 040755"
+    echo "set_inode_field /$dir uid 0"
+    echo "set_inode_field /$dir gid 2000"
+    echo "ea_set -f $T/label/$label /$dir security.selinux"
+done < "$T/newdirs" > "$T/mkdir.cmd"
+[ ! -s "$T/newdirs" ] || dbg -w "$T/vendor.img" "$T/mkdir.cmd" > /dev/null
 
 while read -r path how mode group label; do
     # the attribute has a terminating NUL, which debugfs only writes when it comes from a file
@@ -188,16 +238,19 @@ debugfs -R "rdump / $T/new" "$T/vendor.img" > /dev/null 2>&1
     cmp "$T/stage/$f" "$T/new/$f" || die "$f: not what was written"
 done
 diff <(cut -d' ' -f1 "$T/files" | sort) \
-    <(diff -rq --no-dereference "$T/old" "$T/new" | sed -E "s#^Files $T/old/(.*) and .* differ\$#\1#; s#^Only in $T/new/?(.*): (.*)\$#\1/\2#" |
+    <(diff -rqN --no-dereference "$T/old" "$T/new" | sed -E "s#^Files $T/old/(.*) and .* differ\$#\1#; s#^Only in $T/new/?(.*): (.*)\$#\1/\2#" |
         cat - <(while read -r path _; do cmp -s "$T/old/$path" "$T/new/$path" && echo "$path"; done < "$T/files") | sort) ||
     die "other files than the intended ones changed"
-awk '{ print "stat /" $1; print "ea_get /" $1 " security.selinux" }' "$T/files" > "$T/read.cmd"
+paths() { (cd "$1" && find . -mindepth 1 | sed 's#^\./##'); }
+diff <({ paths "$T/old"; cut -d' ' -f1 "$T/files" "$T/newdirs"; } | sort -u) <(paths "$T/new" | sort) ||
+    die "other files or directories than the intended ones are there"
+awk '{ print "stat /" $1; print "ea_get /" $1 " security.selinux" }' "$T/files" "$T/newdirs" > "$T/read.cmd"
 dbg "$T/vendor.img" "$T/read.cmd" | awk '
     /^debugfs: stat / { p = substr($3, 2) }
     /Mode: +[0-7]+/ { match($0, /Mode: +[0-7]+/); m = substr($0, RSTART, RLENGTH); sub(/Mode: +/, "", m) }
     /^User:/ { u = $2; g = $4 }
     /^security.selinux/ { l = $0; sub(/.*u:object_r:/, "", l); sub(/:s0\\000"$/, "", l); print p, m, u, g, l }' > "$T/have"
-awk '{ print $1, $3, 0, $4, $5 }' "$T/files" | diff - "$T/have" || die "mode, owner or label wrong"
+{ awk '{ print $1, $3, 0, $4, $5 }' "$T/files"; awk '{ print $1, "0755", 0, 2000, $2 }' "$T/newdirs"; } | diff - "$T/have" || die "mode, owner or label wrong"
 
 # shared libraries: each one a file of ours needs is in the vendor image, or one that the
 # release's own vendor files get from the system
@@ -205,7 +258,7 @@ needed() { { llvm-readelf -d "$1" 2> /dev/null || true; } | sed -nE 's/.*NEEDED.
 find "$T/old" -path "$T/old/lib/modules" -prune -o -type f \( -name '*.so' -o -path '*/bin/*' \) -print |
     while read -r f; do needed "$f"; done | sort -u > "$T/needed.release"
 while read -r path _; do
-    case "$path" in *.ko|*.sh|etc/*|overlay/*) continue ;; esac
+    case "$path" in *.ko|*.sh|*.apk|etc/*) continue ;; esac
     needed "$T/stage/$path" | while read -r l; do
         [ -e "$T/new/lib/$l" ] || [ -e "$T/new/lib/egl/$l" ] || grep -qx "$l" "$T/needed.release" ||
             die "$path needs $l, which isn't there"

@@ -1,7 +1,8 @@
 #!/bin/bash
-# Build the two small binaries of tools/repack-release.sh's payload that aren't part of the
-# Android build yet: the voice PCM holder for calls and the shim in front of Mesa's EGL. With
-# the NDK and the tinyalsa commit below the result is the same to the byte as the released one.
+# Build the three small binaries of tools/repack-release.sh's payload that aren't part of the
+# Android build yet: the voice PCM holder for calls, the program that waits for the charger to
+# pause, and the shim in front of Mesa's EGL. With the NDK and the tinyalsa commit below the result
+# is the same to the byte as the released one.
 #
 # The others are from the device tree, built outside of an Android tree as well: the radio HAL and
 # libril (device/samsung/n7100/ril, API 35, aidl of build-tools 36), the vibrator HAL
@@ -30,6 +31,9 @@ cd "$T"
 cp "$DT/callaudio/n7100-voice.c" .
 "$CC" -O2 -Wall -Wno-unused-parameter -I"$TA/include" -o n7100-voice n7100-voice.c "$TA"/src/*.c -ldl
 
+cp "$DT/charging/n7100-charging.c" .
+"$CC" -O2 -Wall -Wextra -o n7100-charging n7100-charging.c
+
 cp "$DT/eglshim/shim.c" "$DT/eglshim/forward.txt" .
 sed 's/.*/SLOT(&)/' forward.txt > slots.inc
 {
@@ -54,6 +58,6 @@ EOT
 "$CC" -shared -Wl,-soname,libEGL_mesa_n7100shim.so -Wl,--no-undefined -Wl,-z,now \
     -o libEGL_mesa.so shim.o fwd.o -llog -ldl
 
-"$BIN/llvm-strip" --strip-unneeded n7100-voice libEGL_mesa.so
-install -m 755 n7100-voice libEGL_mesa.so "$OUT/"
-cd "$OUT" && grep -E ' (n7100-voice|libEGL_mesa\.so)$' "$R/tools/repack/payload.sha1" | sha1sum -c
+"$BIN/llvm-strip" --strip-unneeded n7100-voice n7100-charging libEGL_mesa.so
+install -m 755 n7100-voice n7100-charging libEGL_mesa.so "$OUT/"
+cd "$OUT" && grep -E ' (n7100-voice|n7100-charging|libEGL_mesa\.so)$' "$R/tools/repack/payload.sha1" | sha1sum -c

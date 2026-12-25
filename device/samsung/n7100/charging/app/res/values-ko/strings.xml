@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">충전</string>
+    <string name="paused">충전 일시중지됨</string>
+    <string name="cold">배터리가 너무 차갑습니다. 온도가 올라가면 충전이 자동으로 다시 시작됩니다.</string>
+    <string name="hot">배터리가 너무 뜨겁습니다. 온도가 내려가면 충전이 자동으로 다시 시작됩니다.</string>
+</resources>

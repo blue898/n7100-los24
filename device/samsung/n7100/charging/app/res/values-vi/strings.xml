@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sạc pin</string>
+    <string name="paused">Đã tạm dừng sạc</string>
+    <string name="cold">Pin quá lạnh. Quá trình sạc sẽ tự động tiếp tục khi pin ấm lên.</string>
+    <string name="hot">Pin quá nóng. Quá trình sạc sẽ tự động tiếp tục khi pin nguội bớt.</string>
+</resources>

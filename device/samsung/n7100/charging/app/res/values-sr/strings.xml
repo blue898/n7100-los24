@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Пуњење</string>
+    <string name="paused">Пуњење је паузирано</string>
+    <string name="cold">Батерија је превише хладна. Пуњење ће се аутоматски наставити када се загреје.</string>
+    <string name="hot">Батерија је превише врућа. Пуњење ће се аутоматски наставити када се охлади.</string>
+</resources>

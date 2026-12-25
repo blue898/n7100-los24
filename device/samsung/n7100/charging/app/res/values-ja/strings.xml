@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">充電</string>
+    <string name="paused">充電を一時停止中</string>
+    <string name="cold">バッテリーの温度が低すぎます。温まると自動的に充電が再開されます。</string>
+    <string name="hot">バッテリーの温度が高すぎます。冷めると自動的に充電が再開されます。</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Įkrovimas</string>
+    <string name="paused">Įkrovimas pristabdytas</string>
+    <string name="cold">Akumuliatorius per šaltas. Įkrovimas bus automatiškai tęsiamas, kai jis sušils.</string>
+    <string name="hot">Akumuliatorius per karštas. Įkrovimas bus automatiškai tęsiamas, kai jis atvės.</string>
+</resources>

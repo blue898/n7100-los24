@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ricarica</string>
+    <string name="paused">Ricarica in pausa</string>
+    <string name="cold">La batteria è troppo fredda. La ricarica riprenderà automaticamente quando si sarà riscaldata.</string>
+    <string name="hot">La batteria è troppo calda. La ricarica riprenderà automaticamente quando si sarà raffreddata.</string>
+</resources>

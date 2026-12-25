@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Opladen</string>
+    <string name="paused">Opladen onderbroken</string>
+    <string name="cold">De batterij is te koud. Het opladen gaat vanzelf verder zodra de batterij is opgewarmd.</string>
+    <string name="hot">De batterij is te warm. Het opladen gaat vanzelf verder zodra de batterij is afgekoeld.</string>
+</resources>

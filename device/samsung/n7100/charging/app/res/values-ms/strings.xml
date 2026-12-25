@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pengecasan</string>
+    <string name="paused">Pengecasan dijeda</string>
+    <string name="cold">Bateri terlalu sejuk. Pengecasan akan disambung semula secara automatik setelah bateri kembali hangat.</string>
+    <string name="hot">Bateri terlalu panas. Pengecasan akan disambung semula secara automatik setelah bateri sejuk.</string>
+</resources>

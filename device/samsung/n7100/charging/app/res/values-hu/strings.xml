@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Töltés</string>
+    <string name="paused">A töltés szünetel</string>
+    <string name="cold">Az akkumulátor túl hideg. A töltés magától folytatódik, amint felmelegedett.</string>
+    <string name="hot">Az akkumulátor túl forró. A töltés magától folytatódik, amint lehűlt.</string>
+</resources>

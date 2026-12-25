@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lataus</string>
+    <string name="paused">Lataus keskeytetty</string>
+    <string name="cold">Akku on liian kylmä. Lataus jatkuu automaattisesti, kun akku on lämmennyt.</string>
+    <string name="hot">Akku on liian kuuma. Lataus jatkuu automaattisesti, kun akku on jäähtynyt.</string>
+</resources>
