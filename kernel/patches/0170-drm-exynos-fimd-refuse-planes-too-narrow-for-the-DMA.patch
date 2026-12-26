@@ -1,0 +1,136 @@
+From e539710fddd76cadda0c63ccf071d0d5862f66b2 Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 23:16:19 +0100
+Subject: [PATCH] drm/exynos: fimd: refuse planes too narrow for the DMA
+
+On the Exynos 4412 the display can stop for good when a window gets only a
+few pixels wide: the VSYNC interrupt no longer comes, the atomic commit
+warns "vblank wait timed out", and as its flip never completes every later
+commit fails with -EBUSY. With Android the screen stays black,
+SurfaceFlinger waits for a fence that never signals and the watchdog kills
+system_server. A window that slides off the screen is enough, as it is
+clipped to its visible part.
+
+It was reported for the Galaxy Note 10.1 in 2022: planes less than 8
+pixels wide stop the interrupt or show the wrong pixels. 8 pixels of 4
+bytes are one burst of 4 words, the length the driver uses for narrow
+windows. Samsung's hardware composer keeps such layers away from the
+display controller, too.
+
+Let the FIMD's planes refuse a visible line shorter than such a burst.
+Userspace that tests its commits, like Android's drm_hwcomposer, then has
+the GPU draw the frame.
+
+A CRTC without a mode is left out: drm_hwcomposer takes the mode away to
+turn the screen off and leaves the planes on the CRTC, and refusing that
+would keep the screen on.
+
+Link: https://lists.freedesktop.org/archives/dri-devel/2022-June/357793.html
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/gpu/drm/exynos/exynos_drm_drv.h   |  3 +++
+ drivers/gpu/drm/exynos/exynos_drm_fimd.c  |  8 ++++++
+ drivers/gpu/drm/exynos/exynos_drm_plane.c | 33 ++++++++++++++++++++++-
+ 3 files changed, 43 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/exynos/exynos_drm_drv.h b/drivers/gpu/drm/exynos/exynos_drm_drv.h
+index b126cd129..7debeea86 100644
+--- a/drivers/gpu/drm/exynos/exynos_drm_drv.h
++++ b/drivers/gpu/drm/exynos/exynos_drm_drv.h
+@@ -104,6 +104,8 @@ struct exynos_drm_plane {
+  * @pixel_formats: supported pixel formats.
+  * @num_pixel_formats: number of elements in 'pixel_formats'.
+  * @capabilities: supported features (see EXYNOS_DRM_PLANE_CAP_*)
++ * @min_line_bytes: shortest visible line the plane can fetch, in bytes
++ *	(0: no limit).
+  */
+ 
+ struct exynos_drm_plane_config {
+@@ -112,6 +114,7 @@ struct exynos_drm_plane_config {
+ 	const uint32_t *pixel_formats;
+ 	unsigned int num_pixel_formats;
+ 	unsigned int capabilities;
++	unsigned int min_line_bytes;
+ };
+ 
+ /*
+diff --git a/drivers/gpu/drm/exynos/exynos_drm_fimd.c b/drivers/gpu/drm/exynos/exynos_drm_fimd.c
+index b6abdc4f2..d763f79b4 100644
+--- a/drivers/gpu/drm/exynos/exynos_drm_fimd.c
++++ b/drivers/gpu/drm/exynos/exynos_drm_fimd.c
+@@ -41,6 +41,13 @@
+ 
+ #define MIN_FB_WIDTH_FOR_16WORD_BURST 128
+ 
++/*
++ * The shortest line of a window: one DMA burst of 4 words of 8 bytes, the length used
++ * for narrow windows. With less, the DMA can stop for good, and the VSYNC interrupt
++ * with it.
++ */
++#define FIMD_MIN_LINE_BYTES (4 * 8)
++
+ /* position control register for hardware window 0, 2 ~ 4.*/
+ #define VIDOSD_A(win)		(VIDOSD_BASE + 0x00 + (win) * 16)
+ #define VIDOSD_B(win)		(VIDOSD_BASE + 0x04 + (win) * 16)
+@@ -1131,6 +1138,7 @@ static int fimd_bind(struct device *dev, struct device *master, void *data)
+ 		ctx->configs[i].zpos = i;
+ 		ctx->configs[i].type = fimd_win_types[i];
+ 		ctx->configs[i].capabilities = capabilities[i];
++		ctx->configs[i].min_line_bytes = FIMD_MIN_LINE_BYTES;
+ 		ret = exynos_plane_init(drm_dev, &ctx->planes[i], i,
+ 					&ctx->configs[i]);
+ 		if (ret)
+diff --git a/drivers/gpu/drm/exynos/exynos_drm_plane.c b/drivers/gpu/drm/exynos/exynos_drm_plane.c
+index 5c04ef87e..2dd021419 100644
+--- a/drivers/gpu/drm/exynos/exynos_drm_plane.c
++++ b/drivers/gpu/drm/exynos/exynos_drm_plane.c
+@@ -229,6 +229,34 @@ exynos_drm_plane_check_size(const struct exynos_drm_plane_config *config,
+ 	return -ENOTSUPP;
+ }
+ 
++/*
++ * Checks what's left of the plane after clipping, not the size userspace asked for:
++ * a window that slides off the screen gets as narrow as one pixel.
++ */
++static int
++exynos_drm_plane_check_line(const struct exynos_drm_plane_config *config,
++			    struct exynos_drm_plane_state *state)
++{
++	struct drm_crtc *crtc = state->base.crtc;
++	struct drm_crtc_state *crtc_state =
++		drm_atomic_get_new_crtc_state(state->base.state, crtc);
++	unsigned int line = state->crtc.w * state->base.fb->format->cpp[0];
++
++	/*
++	 * Userspace may take the mode away and leave the planes on the CRTC. Nothing is
++	 * visible then, and refusing it would keep the display on.
++	 */
++	if (!config->min_line_bytes || !crtc_state->enable)
++		return 0;
++
++	if (state->crtc.h && line >= config->min_line_bytes)
++		return 0;
++
++	DRM_DEV_DEBUG_KMS(crtc->dev->dev, "plane is too narrow: %ux%u",
++			  state->crtc.w, state->crtc.h);
++	return -EINVAL;
++}
++
+ static int exynos_plane_atomic_check(struct drm_plane *plane,
+ 				     struct drm_atomic_commit *state)
+ {
+@@ -250,7 +278,10 @@ static int exynos_plane_atomic_check(struct drm_plane *plane,
+ 		return ret;
+ 
+ 	ret = exynos_drm_plane_check_size(exynos_plane->config, exynos_state);
+-	return ret;
++	if (ret)
++		return ret;
++
++	return exynos_drm_plane_check_line(exynos_plane->config, exynos_state);
+ }
+ 
+ static void exynos_plane_atomic_update(struct drm_plane *plane,
+-- 
+2.53.0
+
