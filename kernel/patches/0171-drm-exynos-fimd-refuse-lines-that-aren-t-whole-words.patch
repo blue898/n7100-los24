@@ -1,0 +1,65 @@
+From 10f25ec9711b28a0a3906ce4d20eaf99a87798d6 Mon Sep 17 00:00:00 2001
+From: blue898 <201240079+blue898@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 01:01:32 +0100
+Subject: [PATCH] drm/exynos: fimd: refuse lines that aren't whole words
+
+A window in a 16 bpp format stops the display of the Exynos 4412 like a
+too narrow one does, when both its first pixel in the buffer and its width
+are odd: "vblank wait timed out", and every later commit fails with
+-EBUSY. Seen with RGB565 lines of 101 pixels that start at the buffer's
+second pixel, and with a window that slides off the left edge.
+
+Only one of the two being odd didn't stop it, but Samsung's hardware
+composer keeps every layer whose edges aren't on a word away from the
+display controller. Do the same for the part of the line that's fetched.
+Formats with 32 bpp are always on a word.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/gpu/drm/exynos/exynos_drm_plane.c | 22 ++++++++++++++++------
+ 1 file changed, 16 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/gpu/drm/exynos/exynos_drm_plane.c b/drivers/gpu/drm/exynos/exynos_drm_plane.c
+index 2dd021419..4afdb5bbf 100644
+--- a/drivers/gpu/drm/exynos/exynos_drm_plane.c
++++ b/drivers/gpu/drm/exynos/exynos_drm_plane.c
+@@ -240,7 +240,9 @@ exynos_drm_plane_check_line(const struct exynos_drm_plane_config *config,
+ 	struct drm_crtc *crtc = state->base.crtc;
+ 	struct drm_crtc_state *crtc_state =
+ 		drm_atomic_get_new_crtc_state(state->base.state, crtc);
+-	unsigned int line = state->crtc.w * state->base.fb->format->cpp[0];
++	unsigned int cpp = state->base.fb->format->cpp[0];
++	unsigned int start = state->src.x * cpp;
++	unsigned int line = state->crtc.w * cpp;
+ 
+ 	/*
+ 	 * Userspace may take the mode away and leave the planes on the CRTC. Nothing is
+@@ -249,12 +251,20 @@ exynos_drm_plane_check_line(const struct exynos_drm_plane_config *config,
+ 	if (!config->min_line_bytes || !crtc_state->enable)
+ 		return 0;
+ 
+-	if (state->crtc.h && line >= config->min_line_bytes)
+-		return 0;
++	if (!state->crtc.h || line < config->min_line_bytes) {
++		DRM_DEV_DEBUG_KMS(crtc->dev->dev, "plane is too narrow: %ux%u",
++				  state->crtc.w, state->crtc.h);
++		return -EINVAL;
++	}
+ 
+-	DRM_DEV_DEBUG_KMS(crtc->dev->dev, "plane is too narrow: %ux%u",
+-			  state->crtc.w, state->crtc.h);
+-	return -EINVAL;
++	/* the DMA fetches words: half of one at the start and the end stops it, too */
++	if (!IS_ALIGNED(start | line, sizeof(u32))) {
++		DRM_DEV_DEBUG_KMS(crtc->dev->dev, "line isn't whole words: %u+%u",
++				  start, line);
++		return -EINVAL;
++	}
++
++	return 0;
+ }
+ 
+ static int exynos_plane_atomic_check(struct drm_plane *plane,
+-- 
+2.53.0
+
