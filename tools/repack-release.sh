@@ -1,7 +1,8 @@
 #!/bin/bash
 # Make a flash zip without building Android: take the images of an existing release zip and
-# replace what this tree changes in them, i.e. the kernel with its modules and a few files of
-# the vendor partition (tools/repack/vendor-files.txt). The system image is not touched.
+# replace what this tree changes in them, i.e. the kernel with its modules, a few files of the
+# vendor partition (tools/repack/vendor-files.txt) and, in the system image, SystemUI.apk
+# (tools/repack/patch-sysui.py) and the version that tells Android that the system has changed.
 #
 # The result is not signed: TWRP installs it, LineageOS recovery refuses it. It has a boot image
 # for each of the Note II's display panels; the installer (tools/repack/update-binary) picks one.
@@ -12,12 +13,13 @@
 #                tools/repack/payload.sha1
 # environment:
 #   BUILD_TOOLS  Android SDK build-tools (aapt2, d8, zipalign, apksigner)
-#   TESTKEY      directory with AOSP's testkey.pk8 and testkey.x509.pem: the release's overlays
-#                and our app are signed with it (it is public, build/make/target/product/security)
+#   TESTKEY      directory with AOSP's testkey and platform key (.pk8 and .x509.pem): the release's
+#                overlays and our app are signed with the first, SystemUI with the second (they are
+#                public, build/make/target/product/security)
 #   PREBUILT     output of tools/build-kernel.sh (default: device/samsung/n7100/prebuilt)
-#   STOP=vendor  stop when the vendor image is done and checked: no boot images, no zip
-# needs: e2fsprogs >= 1.47, kmod, mkbootimg, dtc, llvm-readelf, unzip, zip, a JDK (javac 17 or later);
-#        8 GB in TMPDIR
+#   STOP=vendor  stop when the vendor image is done and checked: no system or boot images, no zip
+# needs: e2fsprogs >= 1.47, kmod, mkbootimg, dtc, llvm-readelf, unzip, zip, python3, a JDK (javac 17
+#        or later); 12 GB in TMPDIR
 set -Eeuo pipefail
 trap 'echo "repack: stopped at line $LINENO" >&2' ERR
 export LC_ALL=C PATH=$PATH:/usr/sbin:/sbin
@@ -112,7 +114,6 @@ if [ "${STOP:-}" != vendor ]; then
     unzip -q -o "$T/i18n.apex" apex_payload.img -d "$T"
     debugfs -R "dump /javalib/core-icu4j.jar $T/core-icu4j.jar" "$T/apex_payload.img" 2> /dev/null
     rm "$T/i18n.apex" "$T/apex_payload.img"
-    rm "$T/system.img"
     SDK=37
     signer() { "$BUILD_TOOLS/apksigner" verify --print-certs "$1" 2> /dev/null | grep -m1 'SHA-256'; }
     # name, configuration and value of every resource, without the numbers aapt2 gives them
@@ -267,6 +268,71 @@ done < "$T/files"
 echo "$(wc -l < "$T/files") files written, the others unchanged"
 [ "${STOP:-}" != vendor ] || { echo "stopped after the vendor image, as asked"; exit 0; }
 
+step "system image"
+# SystemUI, signed with the key it had, and without the code compiled from the old one: that no
+# longer fits. The phone compiles SystemUI again, but only on the first boot of another system, and
+# it knows one by its fingerprints and by ro.build.version.incremental. That gets a suffix which is
+# another one whenever SystemUI is, so a release that changes nothing here costs no such boot.
+SI=$T/system.img
+UI=/system/system_ext/priv-app/SystemUI
+debugfs -R "dump $UI/SystemUI.apk $T/SystemUI.release.apk" "$SI" 2> /dev/null
+debugfs -R "dump /system/build.prop $T/build.prop.release" "$SI" 2> /dev/null
+"$RP/patch-sysui.py" "$T/SystemUI.release.apk" "$T/SystemUI.apk"
+"$BUILD_TOOLS/apksigner" sign --key "$TESTKEY/platform.pk8" --cert "$TESTKEY/platform.x509.pem" \
+    --v1-signing-enabled false --v2-signing-enabled false --v3-signing-enabled true \
+    --v4-signing-enabled false --alignment-preserved true "$T/SystemUI.apk" 2> /dev/null
+[ -n "$(signer "$T/SystemUI.release.apk")" ] && [ "$(signer "$T/SystemUI.apk")" = "$(signer "$T/SystemUI.release.apk")" ] ||
+    die "SystemUI: not signed with the key of the release"
+"$BUILD_TOOLS/zipalign" -c -p 4 "$T/SystemUI.apk" > /dev/null || die "SystemUI: not aligned"
+suffix=$(sha1sum < "$T/SystemUI.apk" | cut -c1-8)
+sed -E "s/^(ro\.build\.version\.incremental=[0-9]+)\$/\1.$suffix/" "$T/build.prop.release" > "$T/build.prop"
+[ "$(diff "$T/build.prop.release" "$T/build.prop" | grep -c '^>')" = 1 ] || die "build.prop: no version to change"
+printf 'u:object_r:system_file:s0\0' > "$T/label/system_file"
+{
+    echo "cd $UI/oat/arm"
+    echo "rm SystemUI.odex"
+    echo "rm SystemUI.vdex"
+    echo "cd $UI/oat"
+    echo "rmdir arm"
+    echo "cd $UI"
+    echo "rmdir oat"
+    for f in "$UI/SystemUI.apk 0100644" "/system/build.prop 0100600"; do
+        set -- $f; b=${1##*/}
+        echo "cd ${1%/*}"
+        echo "rm $b"
+        echo "write $T/$b $b"
+        echo "set_inode_field $b mode $2"
+        echo "set_inode_field $b uid 0"
+        echo "set_inode_field $b gid 0"
+        echo "ea_set -f $T/label/system_file $b security.selinux"
+    done
+} > "$T/system.cmd"
+mkdir "$T/sys.old" "$T/sys.new"
+debugfs -R "rdump /system $T/sys.old" "$SI" > /dev/null 2>&1
+dbg -w "$SI" "$T/system.cmd" > /dev/null
+e2fsck -fn "$SI" > "$T/e2fsck.log" 2>&1 || die "e2fsck: $(cat "$T/e2fsck.log")"
+# without what the removed files left in the free blocks: it would only make the zip bigger
+e2image -ra "$SI" "$T/system.clean.img" > /dev/null 2>&1
+[ "$(stat -c %s "$T/system.clean.img")" = "$(stat -c %s "$SI")" ] || die "e2image: another size"
+mv "$T/system.clean.img" "$SI"
+e2fsck -fn "$SI" > "$T/e2fsck.log" 2>&1 || die "e2fsck: $(cat "$T/e2fsck.log")"
+debugfs -R "rdump /system $T/sys.new" "$SI" > /dev/null 2>&1
+[ "$(find "$T/sys.old" -type f | wc -l)" -gt 1000 ] || die "can't read the system image"
+diff <(diff -rq --no-dereference "$T/sys.old/system" "$T/sys.new/system" | sed "s#$T/##g" | sort) - << END >&2 || die "other files than the intended ones changed"
+Files sys.old/system/build.prop and sys.new/system/build.prop differ
+Files sys.old$UI/SystemUI.apk and sys.new$UI/SystemUI.apk differ
+Only in sys.old$UI: oat
+END
+cmp "$T/SystemUI.apk" "$T/sys.new$UI/SystemUI.apk" && cmp "$T/build.prop" "$T/sys.new/system/build.prop" || die "not what was written"
+for f in "$UI/SystemUI.apk 0644" "/system/build.prop 0600"; do
+    set -- $f
+    printf 'stat %s\nea_get %s security.selinux\n' "$1" "$1" > "$T/read.cmd"
+    [ "$(dbg "$SI" "$T/read.cmd" | grep -cE "Mode: +$2 |^User: +0 +Group: +0 |^security.selinux.*\"u:object_r:system_file:s0.000\"")" -ge 3 ] ||
+        die "$1: mode, owner or label wrong"
+done
+rm -rf "$T/sys.old" "$T/sys.new"
+grep '^ro.build.version.incremental' "$T/build.prop"
+
 step "boot images"
 unpack_bootimg --boot_img "$T/zip/boot.img" --out "$T/boot" --format mkbootimg -0 > "$T/boot.args"
 mapfile -d '' -t ARGS < "$T/boot.args"
@@ -298,11 +364,13 @@ line() { # <name> <file>
 {
     line boot-ea8061 "$T/out/boot-ea8061.img"
     line boot-s6evr02 "$T/out/boot-s6evr02.img"
-    image_line system
+    line system "$T/system.img"
     line vendor "$T/vendor.img"
 } > "$T/out/images.txt"
-gzip -n -6 < "$T/vendor.img" > "$T/out/vendor.img.gz"
-mv "$T/zip/system.img.gz" "$T/out/"
+gzip -n -6 < "$T/vendor.img" > "$T/out/vendor.img.gz" &
+gzip -n -6 < "$T/system.img" > "$T/out/system.img.gz"
+wait $!
+rm "$T/zip/system.img.gz"
 MEMBERS="boot-ea8061.img boot-s6evr02.img system.img.gz vendor.img.gz"
 (cd "$T/out" && sha1sum $MEMBERS | sed 's/  / /') > "$T/out/members.txt"
 G=META-INF/com/google/android
@@ -321,6 +389,8 @@ done < "$T/out/members.txt"
     echo "tree: $(git -C "$R" rev-parse HEAD)$(git -C "$R" diff --quiet HEAD || echo ' with uncommitted changes')"
     cat "$T/out/images.txt"
     (cd "$T/stage" && find . -type f ! -name '*.ko' | sort | xargs sha1sum)
+    echo "$(sha1sum < "$T/SystemUI.apk" | cut -d' ' -f1)  $UI/SystemUI.apk"
+    grep '^ro.build.version.incremental' "$T/build.prop"
     echo "modules: $(ls "$P/modules" | wc -l), see BUILD.sha256 $(sha256sum < "$P/BUILD.sha256" | cut -d' ' -f1)"
 } > "$OUT.contents.txt"
 ls -l "$OUT"
