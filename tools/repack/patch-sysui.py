@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
-"""Make typing the PIN on the lock screen smooth: a change of 4 bytes in SystemUI.apk.
+"""Make typing the PIN on the lock screen smooth: two changes in SystemUI.apk. Both avoid layouts of
+the whole lock screen, which take about 150 ms on this phone.
 
-While a key of the PIN pad is pressed its digit gets wider and narrower again. NumPadAnimator does
-that with TextView.setTextScaleX(), which asks for a new layout, so every frame of the animation
-lays out the whole lock screen: about 150 ms on this phone. View.setScaleX() widens the digit when
-it is drawn and needs no layout. Both take a float and return nothing, so changing the method in the
-two calls is enough.
+1. While a key of the PIN pad is pressed its digit gets wider and narrower again. NumPadAnimator does
+   that with TextView.setTextScaleX(), which asks for a new layout for every frame of the animation.
+   View.setScaleX() widens the digit when it is drawn and needs no layout. Both take a float and
+   return nothing, so changing the method in the two calls is enough: 4 bytes in classes.dex.
+2. Each digit adds a dot, and that asks for a new layout, too. The row of dots becomes a class of
+   ours that lays itself out (sysui/src). It extends SystemUI's class and comes in a dex file of its
+   own; the layout file that names the class names ours instead.
 
-usage: patch-sysui.py <SystemUI.apk> <out.apk>     (out.apk has to be signed again)
+usage: patch-sysui.py <SystemUI.apk> <classes.dex of sysui/src> <out.apk>
+       (out.apk has to be signed again)
 """
 import hashlib
+import io
 import struct
 import sys
 import zipfile
@@ -21,12 +26,16 @@ OLD = ("Landroid/widget/TextView;", "setTextScaleX", ("V", ("F",)))
 NEW = ("Landroid/view/View;", "setScaleX", ("V", ("F",)))
 CALLS = 2
 
+LAYOUT = "res/layout/keyguard_pin_shape_non_hinting_view.xml"
+ROW = b"com.android.keyguard.PinShapeNonHintingView"
+OUR_ROW = b"com.android.keyguard.PinShapeSelfLayoutView"
+
 
 class Dex:
     def __init__(self, data):
         self.d = bytearray(data)
         if self.d[:4] != b"dex\n" or not self.sums_ok():
-            sys.exit("classes.dex: not a dex file, or a damaged one")
+            sys.exit("not a dex file, or a damaged one")
 
     def u16(self, o):
         return struct.unpack_from("<H", self.d, o)[0]
@@ -115,17 +124,14 @@ def patch(data):
     return bytes(dex.d)
 
 
-def main():
-    if len(sys.argv) != 3:
-        sys.exit(__doc__)
-    apk = bytearray(open(sys.argv[1], "rb").read())
-    with zipfile.ZipFile(sys.argv[1]) as z:
+def patch_calls(apk):
+    """change classes.dex where it is: it is stored and keeps its size"""
+    with zipfile.ZipFile(io.BytesIO(apk)) as z:
         info = z.getinfo("classes.dex")
         old, central = z.read(info), z.start_dir
-        before = sorted(i.header_offset for i in z.infolist())
-    # it is stored and keeps its size: write it where it is, so that nothing else in the apk moves
     if info.compress_type or info.flag_bits & 8 or info.file_size != info.compress_size:
         sys.exit("classes.dex: compressed, or its sizes aren't in front of it")
+    apk = bytearray(apk)
     h = info.header_offset
     name, extra = struct.unpack_from("<HH", apk, h + 26)
     start = h + 30 + name + extra
@@ -142,11 +148,54 @@ def main():
         if apk[c + 46:c + 46 + n] == b"classes.dex":
             struct.pack_into("<I", apk, c + 16, crc)
         c += 46 + n + x + m
-    with open(sys.argv[2], "wb") as f:
-        f.write(apk)
-    with zipfile.ZipFile(sys.argv[2]) as z:
-        assert z.read("classes.dex") == new and before == sorted(i.header_offset for i in z.infolist())
-    print("SystemUI: %d calls changed from %s to %s" % (CALLS, OLD[1], NEW[1]))
+    return apk
+
+
+def add_row(apk, dex):
+    """put our class behind the other dex files, and its name into the layout"""
+    f = io.BytesIO(apk)
+    with zipfile.ZipFile(f, "a") as z:
+        names, n = z.namelist(), 2
+        while "classes%d.dex" % n in names:
+            n += 1
+        name = "classes%d.dex" % n
+        old = z.getinfo(LAYOUT)
+        xml = z.read(old)
+        # the length of the name is in front of it, and other offsets behind it: ours is as long
+        if xml.count(ROW) != 1 or len(ROW) != len(OUR_ROW):
+            sys.exit("%s: not the one that is known" % LAYOUT)
+        z.filelist.remove(old)
+        del z.NameToInfo[LAYOUT]
+        info = zipfile.ZipInfo(LAYOUT, old.date_time)
+        info.compress_type, info.external_attr = old.compress_type, old.external_attr
+        z.writestr(info, xml.replace(ROW, OUR_ROW))
+        first = z.getinfo("classes.dex")
+        info = zipfile.ZipInfo(name, first.date_time)
+        info.external_attr = first.external_attr
+        # Android maps a stored dex file, at a multiple of 4; the field is the one apksigner uses
+        pad = -(z.start_dir + 30 + len(name) + 6) % 4
+        info.extra = struct.pack("<HHH", 0xD935, 2 + pad, 4) + bytes(pad)
+        z.writestr(info, dex)
+    return f.getvalue(), name
+
+
+def main():
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
+    apk, dex = (open(f, "rb").read() for f in sys.argv[1:3])
+    for name in ROW, OUR_ROW:
+        if b"L" + name.replace(b".", b"/") + b";" not in dex:
+            sys.exit("%s: no %s in it" % (sys.argv[2], name.decode()))
+    Dex(dex)
+    out, name = add_row(patch_calls(apk), dex)
+    with open(sys.argv[3], "wb") as f:
+        f.write(out)
+    with zipfile.ZipFile(io.BytesIO(apk)) as a, zipfile.ZipFile(io.BytesIO(out)) as b:
+        files = a.namelist()
+        assert sorted(files + [name]) == sorted(b.namelist()) and b.read(name) == dex
+        changed = [n for n in files if a.read(n) != b.read(n)]
+        assert sorted(changed) == ["classes.dex", LAYOUT], changed
+    print("SystemUI: %d calls changed from %s to %s, %s added" % (CALLS, OLD[1], NEW[1], name))
 
 
 if __name__ == "__main__":

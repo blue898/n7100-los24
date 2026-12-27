@@ -18,6 +18,7 @@
 #                public, build/make/target/product/security)
 #   PREBUILT     output of tools/build-kernel.sh (default: device/samsung/n7100/prebuilt)
 #   STOP=vendor  stop when the vendor image is done and checked: no system or boot images, no zip
+#   STOP=system  the same for the system image
 # needs: e2fsprogs >= 1.47, kmod, mkbootimg, dtc, llvm-readelf, unzip, zip, python3, a JDK (javac 17
 #        or later); 12 GB in TMPDIR
 set -Eeuo pipefail
@@ -275,18 +276,40 @@ step "system image"
 # another one whenever SystemUI is, so a release that changes nothing here costs no such boot.
 SI=$T/system.img
 UI=/system/system_ext/priv-app/SystemUI
-debugfs -R "dump $UI/SystemUI.apk $T/SystemUI.release.apk" "$SI" 2> /dev/null
-debugfs -R "dump /system/build.prop $T/build.prop.release" "$SI" 2> /dev/null
-"$RP/patch-sysui.py" "$T/SystemUI.release.apk" "$T/SystemUI.apk"
+VERSION=ro.build.version.incremental
+mkdir "$T/sys.old" "$T/sys.new" "$T/sys.files"
+debugfs -R "rdump /system $T/sys.old" "$SI" > /dev/null 2>&1
+[ "$(find "$T/sys.old" -type f | wc -l)" -gt 1000 ] || die "can't read the system image"
+cp "$T/sys.old$UI/SystemUI.apk" "$T/SystemUI.release.apk"
+# the row of dots of the PIN, against stubs like the app above
+J=$T/sysui
+mkdir -p "$J/stubs" "$J/classes" "$J/dex"
+javac -nowarn --release 17 -d "$J/stubs" $(find "$RP/sysui/stubs" -name '*.java')
+javac -nowarn --release 17 -cp "$J/stubs" -d "$J/classes" $(find "$RP/sysui/src" -name '*.java')
+"$BUILD_TOOLS/d8" --release --min-api 28 --classpath "$J/stubs" --output "$J/dex" $(find "$J/classes" -name '*.class')
+BASE='Landroid/view/View;' "$RP/check-api.sh" "$BUILD_TOOLS/dexdump" "$J/dex/classes.dex" "$T/framework.jar" ||
+    die "SystemUI: our class uses something this Android doesn't have"
+"$RP/patch-sysui.py" "$T/SystemUI.release.apk" "$J/dex/classes.dex" "$T/SystemUI.apk"
 "$BUILD_TOOLS/apksigner" sign --key "$TESTKEY/platform.pk8" --cert "$TESTKEY/platform.x509.pem" \
     --v1-signing-enabled false --v2-signing-enabled false --v3-signing-enabled true \
     --v4-signing-enabled false --alignment-preserved true "$T/SystemUI.apk" 2> /dev/null
 [ -n "$(signer "$T/SystemUI.release.apk")" ] && [ "$(signer "$T/SystemUI.apk")" = "$(signer "$T/SystemUI.release.apk")" ] ||
     die "SystemUI: not signed with the key of the release"
 "$BUILD_TOOLS/zipalign" -c -p 4 "$T/SystemUI.apk" > /dev/null || die "SystemUI: not aligned"
+install -D "$T/SystemUI.apk" "$T/sys.files$UI/SystemUI.apk"
+# every file that has the version: Android reads them one after the other, and the last one wins
 suffix=$(sha1sum < "$T/SystemUI.apk" | cut -c1-8)
-sed -E "s/^(ro\.build\.version\.incremental=[0-9]+)\$/\1.$suffix/" "$T/build.prop.release" > "$T/build.prop"
-[ "$(diff "$T/build.prop.release" "$T/build.prop" | grep -c '^>')" = 1 ] || die "build.prop: no version to change"
+(cd "$T/sys.old" && grep -rlE --include='*.prop' "^$VERSION=" . | sed 's/^\.//' | sort) > "$T/props"
+diff - "$T/props" << END >&2 || die "the version is in other files than the known ones"
+/system/build.prop
+/system/product/etc/build.prop
+END
+while read -r f; do
+    mkdir -p "$T/sys.files${f%/*}"
+    sed -E "s/^(${VERSION//./\\.}=[0-9]+)\$/\1.$suffix/" "$T/sys.old$f" > "$T/sys.files$f"
+    [ "$(diff "$T/sys.old$f" "$T/sys.files$f" | grep -c '^>')" = 1 ] || die "$f: no version to change"
+done < "$T/props"
+{ echo "$UI/SystemUI.apk 0644"; sed 's/$/ 0600/' "$T/props"; } > "$T/sys.changed"
 printf 'u:object_r:system_file:s0\0' > "$T/label/system_file"
 {
     echo "cd $UI/oat/arm"
@@ -296,19 +319,17 @@ printf 'u:object_r:system_file:s0\0' > "$T/label/system_file"
     echo "rmdir arm"
     echo "cd $UI"
     echo "rmdir oat"
-    for f in "$UI/SystemUI.apk 0100644" "/system/build.prop 0100600"; do
-        set -- $f; b=${1##*/}
-        echo "cd ${1%/*}"
+    while read -r f mode; do
+        b=${f##*/}
+        echo "cd ${f%/*}"
         echo "rm $b"
-        echo "write $T/$b $b"
-        echo "set_inode_field $b mode $2"
+        echo "write $T/sys.files$f $b"
+        echo "set_inode_field $b mode 010$mode"
         echo "set_inode_field $b uid 0"
         echo "set_inode_field $b gid 0"
         echo "ea_set -f $T/label/system_file $b security.selinux"
-    done
+    done < "$T/sys.changed"
 } > "$T/system.cmd"
-mkdir "$T/sys.old" "$T/sys.new"
-debugfs -R "rdump /system $T/sys.old" "$SI" > /dev/null 2>&1
 dbg -w "$SI" "$T/system.cmd" > /dev/null
 e2fsck -fn "$SI" > "$T/e2fsck.log" 2>&1 || die "e2fsck: $(cat "$T/e2fsck.log")"
 # without what the removed files left in the free blocks: it would only make the zip bigger
@@ -317,21 +338,22 @@ e2image -ra "$SI" "$T/system.clean.img" > /dev/null 2>&1
 mv "$T/system.clean.img" "$SI"
 e2fsck -fn "$SI" > "$T/e2fsck.log" 2>&1 || die "e2fsck: $(cat "$T/e2fsck.log")"
 debugfs -R "rdump /system $T/sys.new" "$SI" > /dev/null 2>&1
-[ "$(find "$T/sys.old" -type f | wc -l)" -gt 1000 ] || die "can't read the system image"
 diff <(diff -rq --no-dereference "$T/sys.old/system" "$T/sys.new/system" | sed "s#$T/##g" | sort) - << END >&2 || die "other files than the intended ones changed"
 Files sys.old/system/build.prop and sys.new/system/build.prop differ
+Files sys.old/system/product/etc/build.prop and sys.new/system/product/etc/build.prop differ
 Files sys.old$UI/SystemUI.apk and sys.new$UI/SystemUI.apk differ
 Only in sys.old$UI: oat
 END
-cmp "$T/SystemUI.apk" "$T/sys.new$UI/SystemUI.apk" && cmp "$T/build.prop" "$T/sys.new/system/build.prop" || die "not what was written"
-for f in "$UI/SystemUI.apk 0644" "/system/build.prop 0600"; do
-    set -- $f
-    printf 'stat %s\nea_get %s security.selinux\n' "$1" "$1" > "$T/read.cmd"
-    [ "$(dbg "$SI" "$T/read.cmd" | grep -cE "Mode: +$2 |^User: +0 +Group: +0 |^security.selinux.*\"u:object_r:system_file:s0.000\"")" -ge 3 ] ||
-        die "$1: mode, owner or label wrong"
-done
+while read -r f mode; do
+    cmp "$T/sys.files$f" "$T/sys.new$f" || die "$f: not what was written"
+    printf 'stat %s\nea_get %s security.selinux\n' "$f" "$f" > "$T/read.cmd"
+    [ "$(dbg "$SI" "$T/read.cmd" | grep -cE "Mode: +$mode |^User: +0 +Group: +0 |^security.selinux.*\"u:object_r:system_file:s0.000\"")" -ge 3 ] ||
+        die "$f: mode, owner or label wrong"
+done < "$T/sys.changed"
+[ "$(grep -rhE --include='*.prop' "^$VERSION=" "$T/sys.new" | sort -u | wc -l)" = 1 ] || die "two versions in one system"
 rm -rf "$T/sys.old" "$T/sys.new"
-grep '^ro.build.version.incremental' "$T/build.prop"
+grep "^$VERSION=" "$T/sys.files/system/build.prop"
+[ "${STOP:-}" != system ] || { echo "stopped after the system image, as asked"; exit 0; }
 
 step "boot images"
 unpack_bootimg --boot_img "$T/zip/boot.img" --out "$T/boot" --format mkbootimg -0 > "$T/boot.args"
@@ -390,7 +412,7 @@ done < "$T/out/members.txt"
     cat "$T/out/images.txt"
     (cd "$T/stage" && find . -type f ! -name '*.ko' | sort | xargs sha1sum)
     echo "$(sha1sum < "$T/SystemUI.apk" | cut -d' ' -f1)  $UI/SystemUI.apk"
-    grep '^ro.build.version.incremental' "$T/build.prop"
+    grep "^$VERSION=" "$T/sys.files/system/build.prop"
     echo "modules: $(ls "$P/modules" | wc -l), see BUILD.sha256 $(sha256sum < "$P/BUILD.sha256" | cut -d' ' -f1)"
 } > "$OUT.contents.txt"
 ls -l "$OUT"

@@ -154,7 +154,8 @@ tools/build-android.sh <lineage tree> out
 `tools/build-android.sh` doesn't include the call audio service, the charging notification, the EGL
 shim and the S6EVR02's boot image yet. The zip in Releases is made without building Android: `tools/repack-release.sh` takes the
 images of the original's release of 2026-11-04 and replaces the kernel with its modules and the
-files listed in `tools/repack/vendor-files.txt`. The system image stays as it is.
+files listed in `tools/repack/vendor-files.txt`. In the system image it changes `SystemUI.apk`, for a
+smooth PIN pad (`tools/repack/patch-sysui.py`), and the version number.
 
 ```bash
 tools/repack/build-payload.sh <ndk r28c> <tinyalsa> payload   # the other binaries: see the script
