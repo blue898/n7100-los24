@@ -31,7 +31,7 @@ either panel is in this fork's [Releases](https://github.com/blue898/n7100-los24
 | Battery temperature | measured with the battery's own sensor (kernel patches 0162-0166). Charging stops at 60 °C and at -5 °C, as with Samsung's kernel, and is slower from 45 °C on. A notification says why, in the phone's language (41 languages, else English). The stop itself is tested in a simulation only |
 | Notification LED | works: notifications (with the screen off, as LineageOS does it) and the battery state, in colour; the LED blinks by itself, also in deep sleep |
 | Vibration | works, with the amplitude Android asks for (kernel patch 0138: at full strength the PWM was a constant level and the motor didn't move) |
-| USB | adb, file transfer (MTP/PTP over FunctionFS) and the USB settings (kernel patch 0106 gives Android its gadget state); the phone stays awake while a computer uses it (kernel patch 0118). A cable wakes the phone and switches the screen on (Settings → Display → Wake on plug), and a computer sees the phone at any time, also after a reboot (kernel patches 0155-0158) |
+| USB | adb, file transfer (MTP/PTP over FunctionFS) and the USB settings (kernel patch 0106 gives Android its gadget state, LineageOS' basic USB HAL the port); the phone stays awake while a computer uses it (kernel patch 0118). A cable wakes the phone and switches the screen on (Settings → Display → Wake on plug), and a computer sees the phone at any time, also after a reboot (kernel patches 0155-0158) |
 | Screen mirroring | scrcpy works (video and audio over adb) |
 | USB OTG | implemented (role switch through the MAX77693 MUIC, 5 V boost), untested |
 | NFC | not possible: the PN544 is an HCI chip, Android's NFC stack only speaks NCI |
@@ -159,6 +159,7 @@ smooth PIN pad (`tools/repack/patch-sysui.py`), and the version number.
 
 ```bash
 tools/repack/build-payload.sh <ndk r28c> <tinyalsa> payload   # the other binaries: see the script
+tools/repack/build-usb-hal.sh ... payload                     # what it needs: see the script
 BUILD_TOOLS=<sdk build-tools> TESTKEY=<AOSP's testkey> \
     tools/repack-release.sh lineage-24.0-20261104-UNOFFICIAL-n7100.zip payload out.zip
 ```

@@ -7,7 +7,8 @@
 # The others are from the device tree, built outside of an Android tree as well: the radio HAL and
 # libril (device/samsung/n7100/ril, API 35, aidl of build-tools 36), the vibrator HAL
 # (device/samsung/n7100/vibrator), and the NDK's libc++_shared.so, stripped. In a full build
-# (tools/build-android.sh) Android.bp builds the two HALs.
+# (tools/build-android.sh) Android.bp builds the two HALs. The USB HAL is LineageOS', see
+# build-usb-hal.sh.
 #
 # The radio settings of Semco's Wi-Fi modules (brcmfmac4334-sdio.samsung,n7100-semco*.txt) come out of
 # tools/extract-blobs.sh.

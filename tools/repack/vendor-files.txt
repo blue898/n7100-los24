@@ -34,6 +34,10 @@ overlay/WifiResN7100.apk                        new     0644 0    vendor_overlay
 
 # a new installation starts with shorter animations; no system updater; the other half of the
 # Wi-Fi scans with the screen off
+# LineageOS' basic USB HAL in place of the example one: file transfer, tethering and so on can be
+# chosen in the settings
+bin/hw/android.hardware.usb-service.example     replace 0755 2000 hal_usb_default_exec       payload
+
 bin/n7100-firstboot.sh                          new     0755 2000 n7100_audio_exec           device/samsung/n7100/firstboot/n7100-firstboot.sh
 etc/init/n7100-firstboot.rc                     new     0644 0    vendor_configs_file        device/samsung/n7100/firstboot/n7100-firstboot.rc
 

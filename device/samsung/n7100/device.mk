@@ -188,13 +188,14 @@ PRODUCT_COPY_FILES += \
     $(AUDIO_POLICY_CONFIG)/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
     $(AUDIO_POLICY_CONFIG)/surround_sound_configuration_5_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/surround_sound_configuration_5_0.xml
 
-# Generic AOSP HAL implementations
+# Generic AOSP HAL implementations, and LineageOS' for USB: the phone has no USB-C, and AOSP's
+# example reports no port then, which greys out the choices in the USB settings
 PRODUCT_PACKAGES += \
     com.android.hardware.gatekeeper.nonsecure \
     android.hardware.health-service.example \
     android.hardware.power-service.n7100 \
     android.hardware.security.keymint-service.nonsecure \
-    android.hardware.usb-service.example
+    android.hardware.usb-service.basic
 
 # The prebuilt kernel is an XZ zImage with appended DTB that extract_kernel.py can't read, and
 # mainline 7.1 isn't in Android's kernel compatibility matrices anyway
