@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">دکمه‌های اضافه</string>
+    <string name="left_key_title">باز کردن قفل با دکمهٔ چپ</string>
+    <string name="left_key_summary">در صفحهٔ قفل، دکمهٔ سمت چپ دکمهٔ خانه پین، الگو یا گذرواژه را می‌خواهد. اگر هیچ‌کدام تنظیم نشده باشد، قفل تلفن را باز می‌کند.</string>
+</resources>

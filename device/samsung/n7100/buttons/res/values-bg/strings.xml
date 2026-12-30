@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Допълнителни бутони</string>
+    <string name="left_key_title">Отключване с левия бутон</string>
+    <string name="left_key_summary">На заключения екран бутонът вляво от „Начало“ иска ПИН, фигура или парола. Ако няма такива, той отключва телефона.</string>
+</resources>

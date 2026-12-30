@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ďalšie tlačidlá</string>
+    <string name="left_key_title">Odomknúť ľavým tlačidlom</string>
+    <string name="left_key_summary">Na uzamknutej obrazovke tlačidlo naľavo od tlačidla Domov požiada o PIN, vzor alebo heslo. Ak nie je nič z toho nastavené, telefón odomkne.</string>
+</resources>

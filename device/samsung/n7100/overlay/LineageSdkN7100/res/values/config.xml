@@ -11,8 +11,23 @@
          options for; LineageOS' default is the volume rocker alone. -->
     <integer name="config_deviceHardwareKeys">83</integer>
 
+    <!-- Settings -> System -> Buttons can switch the light of the two touch keys off and set how
+         long it stays on. 1: on and off only, their controller knows no brightness. -->
+    <integer name="config_deviceSupportsButtonBrightnessControl">1</integer>
+
     <!-- Keys that can wake the device: Home (1), as on Samsung's firmware, and the volume
          rocker (64, LineageOS' default; its wake-up is off in the settings). Without Home in
          here the home_wake_screen setting, on by default, has no effect. -->
     <integer name="config_deviceHardwareWakeKeys">65</integer>
+
+    <!-- What looks at the keys before Android does: LineageOS' own for gestures, and ours for the
+         key left of Home on the lock screen (buttons/) -->
+    <string-array name="config_deviceKeyHandlerLibs" translatable="false">
+        <item>/system_ext/priv-app/LineageParts/LineageParts.apk</item>
+        <item>/vendor/app/ButtonsN7100/ButtonsN7100.apk</item>
+    </string-array>
+    <string-array name="config_deviceKeyHandlerClasses" translatable="false">
+        <item>org.lineageos.lineageparts.gestures.KeyHandler</item>
+        <item>n7100.buttons.KeyHandler</item>
+    </string-array>
 </resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Botons addicionals</string>
+    <string name="left_key_title">Desbloqueja amb la tecla esquerra</string>
+    <string name="left_key_summary">A la pantalla de bloqueig, la tecla a l\'esquerra del botó d\'inici demana el PIN, el patró o la contrasenya. Si no n\'hi ha cap, desbloqueja el telèfon.</string>
+</resources>

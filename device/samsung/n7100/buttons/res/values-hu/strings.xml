@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">További gombok</string>
+    <string name="left_key_title">Feloldás a bal oldali gombbal</string>
+    <string name="left_key_summary">A lezárási képernyőn a kezdőgombtól balra lévő gomb PIN-kódot, mintát vagy jelszót kér. Ha egyik sincs beállítva, feloldja a telefont.</string>
+</resources>

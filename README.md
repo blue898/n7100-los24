@@ -18,7 +18,7 @@ either panel is in this fork's [Releases](https://github.com/blue898/n7100-los24
 |---|---|
 | Display, brightness, auto-brightness | works with both Note II panels, EA8061 and S6EVR02 (kernel patches 0132-0134), each with its own device tree. The zip in Releases has a boot image for each, and the installer writes the one for the panel TWRP reports. This fork is tested on an S6EVR02 phone only; the EA8061's support is the original's, with this fork's kernel it is untested. The GPU draws layers that stop the display controller: less than 8 pixels wide, or 16-bit with odd edges (kernel patches 0170 and 0171) |
 | GPU | works: Mali-400 MP4 with Mesa lima (OpenGL ES 2), drm_hwcomposer, minigbm. The browser and apps with web views draw pages with it too: Chromium insists on an OpenGL ES 3 context and went back to drawing in software, a shim in front of Mesa's EGL (`device/samsung/n7100/eglshim`) gives it ES 2 |
-| Touchscreen, S Pen, touch keys | work; Home wakes the phone. Touch keeps working when a cable is plugged into the sleeping phone (kernel patch 0151). Settings → System → Buttons has options for Home, Back and recent apps |
+| Touchscreen, S Pen, touch keys | work; Home wakes the phone. Touch keeps working when a cable is plugged into the sleeping phone (kernel patch 0151). Settings → System → Buttons has options for Home, Back, recent apps (the key left of Home) and for the light of the touch keys; under Additional buttons a switch, off by default, lets the key left of Home unlock on the lock screen |
 | Audio | works (WM1811: speaker, headphones, microphone; capture runs at the playback rate of 44.1 kHz); for calls see Modem. Web pages play through OpenSL ES, as AAudio's buffer was too short for this audio HAL and left gaps |
 | Wi-Fi, Bluetooth | work (BCM4334); Wi-Fi stays connected in deep sleep and wakes the phone for traffic to it (the stock firmware has no WoWLAN: kernel patches 0121 and 0124 do it with packet filters). With the screen off the phone looks for known networks now and then (kernel patch 0150). There are radio settings for Murata's and Semco's modules (kernel patch 0149); Semco's are untested and have no Bluetooth firmware. The radio follows the country of the mobile network (kernel patches 0152-0154). WPA3-only networks aren't supported |
 | Modem | XMM6262 boots, baseband and IMEI are reported. With a SIM (tested on UMTS, one operator): calls, SMS and mobile data work. Calls have sound through the earpiece and the loudspeaker, with mute and volume: the modem and the codec exchange it directly (kernel patches 0136 and 0137, the radio HAL's requests to the modem), and a service sets the WM1811's mixer (`device/samsung/n7100/callaudio`). It runs in the userdebug `su` domain, as it has no SELinux domain of its own yet. Calls with a headset or over Bluetooth are untested. In deep sleep the HSIC port loses its power and the modem attaches again on wake-up (kernel patches 0128 and 0140); calls, SMS and alarms wake the phone. A suspend that is aborted still makes the modem link disconnect and enumerate again (1 to 2 s), and a series of them can end in a modem reset (20 s to 2 min offline). Untested: MMS, tethering, a long standby; call hold is refused by the test network |
@@ -151,8 +151,8 @@ repo init -u https://github.com/LineageOS/android.git -b lineage-24.0 --git-lfs 
 tools/build-android.sh <lineage tree> out
 ```
 
-`tools/build-android.sh` doesn't include the call audio service, the charging notification, the EGL
-shim and the S6EVR02's boot image yet. The zip in Releases is made without building Android: `tools/repack-release.sh` takes the
+`tools/build-android.sh` doesn't include the call audio service, the charging notification, the
+switch for the key left of Home, the EGL shim and the S6EVR02's boot image yet. The zip in Releases is made without building Android: `tools/repack-release.sh` takes the
 images of the original's release of 2026-11-04 and replaces the kernel with its modules and the
 files listed in `tools/repack/vendor-files.txt`. In the system image it changes `SystemUI.apk`, for a
 smooth PIN pad (`tools/repack/patch-sysui.py`), and the version number.
@@ -176,8 +176,8 @@ the adb key in `device/samsung/n7100/adb_keys` (not in the repository) and stays
 - `device/samsung/n7100/` — the LineageOS device tree, including the HALs written for this port:
   radio (AIDL host for Samsung's libsec-ril), GNSS (around Samsung's legacy GPS HAL and gpsd),
   camera (from AOSP's external camera HAL), power, sensors, lights, vibrator, and the call audio
-  service, the charging notification and the EGL shim. Each has its notes. The notification's texts
-  are in `charging/app/res/values-*`; corrections by native speakers are welcome.
+  service, the charging notification, the switch for the key left of Home and the EGL shim. Each has
+  its notes. The texts are in `charging/app/res/values-*` and `buttons/res/values-*`; corrections by native speakers are welcome.
 - `patches/` — changes to LineageOS repositories (`external/minigbm`, `external/v4l2_codec2`,
   `frameworks/av`, `packages/modules/Connectivity`, `vendor/aospext`); `patches/development/` only
   for development builds.

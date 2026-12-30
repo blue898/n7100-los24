@@ -104,13 +104,14 @@ norm "$M" > "$T/dep/release.txt"
 cmp -s "$T/dep/ours.txt" "$T/dep/release.txt" || die "the release's modules.dep/alias/softdep don't fit our modules"
 rm -rf "$T/dep"
 
-step "overlays and app"
+step "overlays and apps"
 if [ "${STOP:-}" != vendor ]; then
     : "${BUILD_TOOLS:?}" "${TESTKEY:?}"
     gunzip < "$T/zip/system.img.gz" > "$T/system.img"
     check_image system "$T/system.img"
     debugfs -R "dump /system/framework/framework-res.apk $T/framework-res.apk" "$T/system.img" 2> /dev/null
     debugfs -R "dump /system/framework/framework.jar $T/framework.jar" "$T/system.img" 2> /dev/null
+    debugfs -R "dump /system/framework/services.jar $T/services.jar" "$T/system.img" 2> /dev/null
     debugfs -R "dump /system/apex/com.android.i18n.apex $T/i18n.apex" "$T/system.img" 2> /dev/null
     unzip -q -o "$T/i18n.apex" apex_payload.img -d "$T"
     debugfs -R "dump /javalib/core-icu4j.jar $T/core-icu4j.jar" "$T/apex_payload.img" 2> /dev/null
@@ -143,12 +144,16 @@ if [ "${STOP:-}" != vendor ]; then
     # checked against the framework of the release, by name and by type.
     build_app() { # <name> <directory>
         local n=$1 O=$2 J=$T/app
+        rm -rf "$J"
         mkdir -p "$J/gen" "$J/stubs" "$J/classes" "$J/dex"
         link_apk "$O" --java "$J/gen"
         javac -nowarn --release 17 -d "$J/stubs" $(find "$O/stubs" -name '*.java')
         javac -nowarn --release 17 -cp "$J/stubs" -d "$J/classes" $(find "$O/src" "$J/gen" -name '*.java')
         "$BUILD_TOOLS/d8" --release --min-api 35 --classpath "$J/stubs" --output "$J/dex" $(find "$J/classes" -name '*.class')
-        "$RP/check-api.sh" "$BUILD_TOOLS/dexdump" "$J/dex/classes.dex" "$T"/framework.jar "$T"/core-icu4j.jar ||
+        # hidden.txt: what an app uses that isn't for apps, for its part in the system server
+        local jars=("$T"/framework.jar "$T"/core-icu4j.jar) hidden=
+        [ ! -e "$O/hidden.txt" ] || { hidden=$O/hidden.txt; jars+=("$T/services.jar"); }
+        HIDDEN=$hidden "$RP/check-api.sh" "$BUILD_TOOLS/dexdump" "$J/dex/classes.dex" "${jars[@]}" ||
             die "$n: uses something this Android doesn't have"
         (cd "$J/dex" && zip -q -X "$T/unsigned.apk" classes.dex)
         sign_apk "$n"
@@ -170,10 +175,13 @@ if [ "${STOP:-}" != vendor ]; then
             diff <(printf '%s\n' "$@" | sort) - >&2 || die "$n: other differences from the release than the intended ones"
         grep '^>' <(diff "$T/$n.old" "$T/$n.new") || die "$n: nothing changed"
     }
-    build_overlay LineageSdkN7100 integer/config_deviceHardwareKeys integer/config_deviceHardwareWakeKeys
+    build_overlay LineageSdkN7100 array/config_deviceKeyHandlerClasses array/config_deviceKeyHandlerLibs \
+        integer/config_deviceHardwareKeys integer/config_deviceHardwareWakeKeys \
+        integer/config_deviceSupportsButtonBrightnessControl
     build_overlay FrameworksResN7100 bool/config_avoidGfxAccel bool/config_unplugTurnsOnScreen
     build_overlay WifiResN7100 bool/config_wifiSwPnoEnabled
     build_app ChargingN7100 "$DT/charging/app"
+    build_app ButtonsN7100 "$DT/buttons"
 fi
 
 step "vendor image"

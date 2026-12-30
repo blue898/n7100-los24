@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Дополнительные кнопки</string>
+    <string name="left_key_title">Разблокировка левой кнопкой</string>
+    <string name="left_key_summary">На экране блокировки кнопка слева от кнопки «Домой» запрашивает PIN-код, графический ключ или пароль. Если они не заданы, она разблокирует телефон.</string>
+</resources>

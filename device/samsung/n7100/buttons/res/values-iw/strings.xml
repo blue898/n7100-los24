@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">מקשים נוספים</string>
+    <string name="left_key_title">ביטול הנעילה במקש השמאלי</string>
+    <string name="left_key_summary">במסך הנעילה, המקש שמשמאל למקש הבית מבקש את קוד האימות, קו ביטול הנעילה או הסיסמה. אם לא הוגדרו, הוא מבטל את נעילת הטלפון.</string>
+</resources>

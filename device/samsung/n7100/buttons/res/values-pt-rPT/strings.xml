@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Botões adicionais</string>
+    <string name="left_key_title">Desbloquear com o botão esquerdo</string>
+    <string name="left_key_summary">No ecrã de bloqueio, o botão à esquerda do botão Página inicial pede o PIN, o padrão ou a palavra-passe. Se nenhum estiver definido, desbloqueia o telemóvel.</string>
+</resources>

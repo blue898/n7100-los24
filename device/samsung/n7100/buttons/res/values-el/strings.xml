@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Πρόσθετα πλήκτρα</string>
+    <string name="left_key_title">Ξεκλείδωμα με το αριστερό πλήκτρο</string>
+    <string name="left_key_summary">Στην οθόνη κλειδώματος, το πλήκτρο αριστερά από το πλήκτρο αρχικής οθόνης ζητά το PIN, το μοτίβο ή τον κωδικό πρόσβασης. Αν δεν έχει οριστεί κανένα, ξεκλειδώνει το τηλέφωνο.</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nút bổ sung</string>
+    <string name="left_key_title">Mở khóa bằng phím bên trái</string>
+    <string name="left_key_summary">Trên màn hình khóa, phím bên trái phím Trang chính yêu cầu mã PIN, hình mở khóa hoặc mật khẩu. Nếu chưa đặt, phím này sẽ mở khóa điện thoại.</string>
+</resources>

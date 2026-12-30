@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Butoane suplimentare</string>
+    <string name="left_key_title">Deblocare cu butonul din stânga</string>
+    <string name="left_key_summary">Pe ecranul de blocare, butonul din stânga butonului Acasă cere codul PIN, modelul sau parola. Dacă nu este setat niciunul, deblochează telefonul.</string>
+</resources>

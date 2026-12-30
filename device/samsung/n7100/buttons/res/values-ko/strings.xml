@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">기타 버튼</string>
+    <string name="left_key_title">왼쪽 버튼으로 잠금 해제</string>
+    <string name="left_key_summary">잠금 화면에서 홈 버튼 왼쪽에 있는 버튼을 누르면 PIN, 패턴 또는 비밀번호를 입력할 수 있습니다. 설정된 것이 없으면 휴대전화의 잠금이 해제됩니다.</string>
+</resources>

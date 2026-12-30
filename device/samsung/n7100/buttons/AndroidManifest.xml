@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the key left of Home does on the lock screen, with a switch for it in Settings -> System ->
+     Buttons -> Additional buttons. LineageOS shows that entry when an app of the device answers to
+     the action below. The key handler runs in the system server, see KeyHandler.java. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="n7100.buttons">
+
+    <!-- 34: from 35 on Android draws the screen behind its bars, which this old kind of settings
+         screen doesn't expect -->
+    <uses-sdk android:targetSdkVersion="34" />
+
+    <!-- granted by /vendor/bin/n7100-firstboot.sh -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+
+    <application
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:supportsRtl="true">
+        <activity
+            android:name=".ButtonsActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight">
+            <intent-filter>
+                <action android:name="org.lineageos.settings.device.ADDITIONAL_BUTTONS_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

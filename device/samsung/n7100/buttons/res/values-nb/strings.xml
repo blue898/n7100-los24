@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Flere knapper</string>
+    <string name="left_key_title">Lås opp med venstre knapp</string>
+    <string name="left_key_summary">På låseskjermen ber knappen til venstre for hjemknappen om PIN-kode, mønster eller passord. Hvis ingen av dem er angitt, låser den opp telefonen.</string>
+</resources>

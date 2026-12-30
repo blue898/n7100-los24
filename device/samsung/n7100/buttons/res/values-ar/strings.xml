@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">أزرار إضافية</string>
+    <string name="left_key_title">إلغاء القفل بالزر الأيسر</string>
+    <string name="left_key_summary">في شاشة القفل، يطلب الزر الموجود على يسار زر القائمة الرئيسية رقم PIN أو النقش أو كلمة المرور. وإذا لم يتم تعيين أي منها، فإنه يلغي قفل الهاتف.</string>
+</resources>

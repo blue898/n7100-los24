@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dodatkowe przyciski</string>
+    <string name="left_key_title">Odblokowywanie lewym przyciskiem</string>
+    <string name="left_key_summary">Na ekranie blokady przycisk po lewej stronie przycisku Home prosi o kod PIN, wzór lub hasło. Jeśli ich nie ma, odblokowuje telefon.</string>
+</resources>

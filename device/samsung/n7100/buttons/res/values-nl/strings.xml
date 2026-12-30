@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Extra knoppen</string>
+    <string name="left_key_title">Ontgrendelen met de linkerknop</string>
+    <string name="left_key_summary">Op het vergrendelscherm vraagt de knop links van de thuisknop om de pincode, het patroon of het wachtwoord. Als er geen is ingesteld, ontgrendelt de knop de telefoon.</string>
+</resources>

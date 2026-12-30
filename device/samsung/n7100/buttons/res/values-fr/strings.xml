@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Boutons supplémentaires</string>
+    <string name="left_key_title">Déverrouiller avec le bouton gauche</string>
+    <string name="left_key_summary">Sur l\'écran de verrouillage, le bouton à gauche du bouton d\'accueil demande le code, le schéma ou le mot de passe. S\'il n\'y en a pas, il déverrouille le téléphone.</string>
+</resources>

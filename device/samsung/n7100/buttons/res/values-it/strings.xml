@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pulsanti aggiuntivi</string>
+    <string name="left_key_title">Sblocca con il tasto sinistro</string>
+    <string name="left_key_summary">Nella schermata di blocco, il tasto a sinistra del tasto Home chiede il PIN, la sequenza o la password. Se non ce n\'è nessuno, sblocca il telefono.</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Додатна дугмад</string>
+    <string name="left_key_title">Откључавање левим дугметом</string>
+    <string name="left_key_summary">На закључаном екрану дугме лево од дугмета „Почетна“ тражи PIN, шаблон или лозинку. Ако ништа од тога није подешено, откључава телефон.</string>
+</resources>

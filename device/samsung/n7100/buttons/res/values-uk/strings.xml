@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Додаткові кнопки</string>
+    <string name="left_key_title">Розблокування лівою кнопкою</string>
+    <string name="left_key_summary">На екрані блокування кнопка ліворуч від кнопки «Додому» запитує PIN-код, ключ або пароль. Якщо їх не встановлено, вона розблоковує телефон.</string>
+</resources>

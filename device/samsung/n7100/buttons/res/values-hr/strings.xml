@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dodatne tipke</string>
+    <string name="left_key_title">Otključavanje lijevom tipkom</string>
+    <string name="left_key_summary">Na zaključanom zaslonu tipka lijevo od tipke za početni zaslon traži PIN, uzorak ili zaporku. Ako ništa od toga nije postavljeno, otključava telefon.</string>
+</resources>

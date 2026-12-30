@@ -23,6 +23,11 @@ if [ "$PROVISIONED" = 0 ]; then
     done
 fi
 
+# Lets the switch in Settings -> System -> Buttons -> Additional buttons (buttons/) store its state.
+# The switch itself is off until the user turns it on.
+cmd package grant n7100.buttons android.permission.WRITE_SECURE_SETTINGS > /dev/null ||
+    log "additional buttons: permission failed"
+
 # Look for known Wi-Fi networks while the screen is off: overlay/WifiResN7100 switches that on, but
 # Android also wants this flag, which is off in its code. Only while nobody has set it.
 if [ "$(cmd device_config get wifi software_pno_enabled)" = null ]; then

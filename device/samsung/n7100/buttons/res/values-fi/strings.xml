@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lisänäppäimet</string>
+    <string name="left_key_title">Avaa lukitus vasemmalla näppäimellä</string>
+    <string name="left_key_summary">Lukitusnäytöllä kotinäppäimen vasemmalla puolella oleva näppäin pyytää PIN-koodia, kuviota tai salasanaa. Jos mitään niistä ei ole asetettu, se avaa puhelimen lukituksen.</string>
+</resources>

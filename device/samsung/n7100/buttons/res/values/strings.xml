@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the name of the entry in Settings -> System -> Buttons; LineageOS has its own there -->
+    <string name="app_name">Additional buttons</string>
+    <string name="left_key_title">Unlock with the left key</string>
+    <string name="left_key_summary">On the lock screen, the key left of Home asks for the PIN, pattern or password. Without one, it unlocks the phone.</string>
+</resources>

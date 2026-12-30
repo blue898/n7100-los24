@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Weitere Tasten</string>
+    <string name="left_key_title">Mit der linken Taste entsperren</string>
+    <string name="left_key_summary">Auf dem Sperrbildschirm fragt die Taste links von der Home-Taste nach PIN, Muster oder Passwort. Ist nichts davon eingerichtet, entsperrt sie das Telefon.</string>
+</resources>

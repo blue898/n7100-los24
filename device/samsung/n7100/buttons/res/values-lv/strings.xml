@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Papildu pogas</string>
+    <string name="left_key_title">Atbloķēt ar kreiso pogu</string>
+    <string name="left_key_summary">Bloķēšanas ekrānā poga pa kreisi no sākuma pogas prasa PIN kodu, kombināciju vai paroli. Ja nekas no tā nav iestatīts, tā atbloķē tālruni.</string>
+</resources>

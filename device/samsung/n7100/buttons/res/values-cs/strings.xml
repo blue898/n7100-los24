@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Další tlačítka</string>
+    <string name="left_key_title">Odemknout levým tlačítkem</string>
+    <string name="left_key_summary">Na zamykací obrazovce tlačítko vlevo od tlačítka Domů požádá o PIN, gesto nebo heslo. Pokud žádné není nastaveno, telefon odemkne.</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ek tuşlar</string>
+    <string name="left_key_title">Sol tuşla kilidi aç</string>
+    <string name="left_key_summary">Kilit ekranında, ana ekran tuşunun solundaki tuş PIN, desen veya şifre ister. Hiçbiri ayarlanmamışsa telefonun kilidini açar.</string>
+</resources>

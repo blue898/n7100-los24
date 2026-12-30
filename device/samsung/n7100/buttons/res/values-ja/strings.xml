@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">追加のボタン</string>
+    <string name="left_key_title">左のボタンでロック解除</string>
+    <string name="left_key_summary">ロック画面で、ホームボタンの左のボタンを押すと PIN、パターン、またはパスワードの入力画面が開きます。いずれも設定されていない場合は、スマートフォンのロックが解除されます。</string>
+</resources>

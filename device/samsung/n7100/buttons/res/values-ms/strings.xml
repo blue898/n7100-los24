@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Butang tambahan</string>
+    <string name="left_key_title">Buka kunci dengan butang kiri</string>
+    <string name="left_key_summary">Pada skrin kunci, butang di sebelah kiri butang skrin utama meminta PIN, corak atau kata laluan. Jika tiada, butang ini membuka kunci telefon.</string>
+</resources>

@@ -24,20 +24,22 @@ lib/egl/libEGL_mesa_real.so                     new     0644 0    same_process_h
 firmware/brcm/brcmfmac4334-sdio.samsung,n7100-semco.txt    new 0644 0 vendor_file            payload
 firmware/brcm/brcmfmac4334-sdio.samsung,n7100-semcosh.txt  new 0644 0 vendor_file            payload
 
-# Home wakes the phone; options for Home, Back and recent apps in the settings
+# Home wakes the phone; options for Home, Back and recent apps in the settings, and for the light of
+# the touch keys; the key left of Home can unlock, with a switch that is off by default
 overlay/LineageSdkN7100.apk                     replace 0644 0    vendor_overlay_file        overlay
+app/ButtonsN7100/ButtonsN7100.apk               new     0644 0    vendor_app_file            app
 # lists that are scrolled past their end stay sharp
 overlay/FrameworksResN7100.apk                  replace 0644 0    vendor_overlay_file        overlay
 
 # Android looks for known Wi-Fi networks while the screen is off
 overlay/WifiResN7100.apk                        new     0644 0    vendor_overlay_file        overlay
 
-# a new installation starts with shorter animations; no system updater; the other half of the
-# Wi-Fi scans with the screen off
 # LineageOS' basic USB HAL in place of the example one: file transfer, tethering and so on can be
 # chosen in the settings
 bin/hw/android.hardware.usb-service.example     replace 0755 2000 hal_usb_default_exec       payload
 
+# a new installation starts with shorter animations; no system updater; the other half of the
+# Wi-Fi scans with the screen off
 bin/n7100-firstboot.sh                          new     0755 2000 n7100_audio_exec           device/samsung/n7100/firstboot/n7100-firstboot.sh
 etc/init/n7100-firstboot.rc                     new     0644 0    vendor_configs_file        device/samsung/n7100/firstboot/n7100-firstboot.rc
 

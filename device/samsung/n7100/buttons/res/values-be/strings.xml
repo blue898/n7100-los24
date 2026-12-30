@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Дадатковыя кнопкі</string>
+    <string name="left_key_title">Разблакіроўка левай кнопкай</string>
+    <string name="left_key_summary">На экране блакіроўкі кнопка злева ад кнопкі «Дадому» запытвае PIN-код, узор або пароль. Калі іх няма, яна разблакіруе тэлефон.</string>
+</resources>

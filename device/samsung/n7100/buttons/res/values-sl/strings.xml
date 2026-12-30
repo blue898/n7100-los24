@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dodatni gumbi</string>
+    <string name="left_key_title">Odklepanje z levim gumbom</string>
+    <string name="left_key_summary">Na zaklenjenem zaslonu gumb levo od gumba Domov zahteva kodo PIN, vzorec ali geslo. Če nič od tega ni nastavljeno, odklene telefon.</string>
+</resources>

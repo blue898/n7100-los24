@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Botones adicionales</string>
+    <string name="left_key_title">Desbloquear con el botón izquierdo</string>
+    <string name="left_key_summary">En la pantalla de bloqueo, el botón situado a la izquierda del botón de inicio pide el PIN, el patrón o la contraseña. Si no hay ninguno, desbloquea el teléfono.</string>
+</resources>

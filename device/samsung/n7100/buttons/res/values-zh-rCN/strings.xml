@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">附加按钮</string>
+    <string name="left_key_title">使用左侧按键解锁</string>
+    <string name="left_key_summary">在锁定屏幕上，按 Home 键左侧的按键会要求输入 PIN 码、图案或密码。如果未设置，则会直接解锁手机。</string>
+</resources>

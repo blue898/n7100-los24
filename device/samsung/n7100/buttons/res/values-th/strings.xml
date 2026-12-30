@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ปุ่มเพิ่มเติม</string>
+    <string name="left_key_title">ปลดล็อกด้วยปุ่มซ้าย</string>
+    <string name="left_key_summary">ในหน้าจอล็อก ปุ่มทางซ้ายของปุ่มหน้าหลักจะขอ PIN รูปแบบ หรือรหัสผ่าน หากไม่ได้ตั้งค่าไว้ ปุ่มนี้จะปลดล็อกโทรศัพท์</string>
+</resources>

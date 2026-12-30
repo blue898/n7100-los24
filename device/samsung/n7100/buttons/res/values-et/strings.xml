@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Täiendavad nupud</string>
+    <string name="left_key_title">Avamine vasaku nupuga</string>
+    <string name="left_key_summary">Lukustuskuval küsib kodunupust vasakul asuv nupp PIN-koodi, mustrit või parooli. Kui neid pole määratud, avab see telefoni.</string>
+</resources>

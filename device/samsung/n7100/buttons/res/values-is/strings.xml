@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Viðbótarhnappar</string>
+    <string name="left_key_title">Taka úr lás með vinstri hnappinum</string>
+    <string name="left_key_summary">Á lásskjánum biður hnappurinn vinstra megin við heimahnappinn um PIN-númer, mynstur eða aðgangsorð. Ef ekkert þeirra er stillt tekur hann símann úr lás.</string>
+</resources>

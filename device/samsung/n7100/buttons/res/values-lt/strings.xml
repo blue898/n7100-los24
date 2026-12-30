@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Papildomi mygtukai</string>
+    <string name="left_key_title">Atrakinti kairiuoju mygtuku</string>
+    <string name="left_key_summary">Užrakinimo ekrane mygtukas, esantis pagrindinio ekrano mygtuko kairėje, prašo PIN kodo, piešinio arba slaptažodžio. Jei jie nenustatyti, jis atrakina telefoną.</string>
+</resources>

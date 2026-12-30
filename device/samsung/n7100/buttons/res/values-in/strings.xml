@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tombol tambahan</string>
+    <string name="left_key_title">Buka kunci dengan tombol kiri</string>
+    <string name="left_key_summary">Di layar kunci, tombol di sebelah kiri tombol home meminta PIN, pola, atau sandi. Jika tidak ada, tombol ini membuka kunci ponsel.</string>
+</resources>

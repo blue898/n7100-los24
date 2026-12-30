@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">अतिरिक्त बटन</string>
+    <string name="left_key_title">बाएँ बटन से अनलॉक करें</string>
+    <string name="left_key_summary">लॉक स्क्रीन पर, होम बटन के बाईं ओर का बटन पिन, पैटर्न या पासवर्ड माँगता है। अगर इनमें से कुछ भी सेट नहीं है, तो यह फ़ोन को अनलॉक कर देता है।</string>
+</resources>

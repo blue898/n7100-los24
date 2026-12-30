@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">附加按鍵</string>
+    <string name="left_key_title">使用左側按鍵解鎖</string>
+    <string name="left_key_summary">在螢幕鎖定畫面上，按下主畫面鍵左側的按鍵會要求輸入 PIN 碼、解鎖圖案或密碼。如果未設定，則會直接解鎖手機。</string>
+</resources>
